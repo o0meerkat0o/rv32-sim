@@ -4,8 +4,8 @@ Work proceeds in small steps. Each step leaves the test suite passing.
 
 ## Stage 1: Core state
 - [x] Project skeleton
-- [ ] Register file (x0 hardwired to zero)
-- [ ] Byte-addressable little-endian memory
+- [x] Register file (x0 hardwired to zero)
+- [x] Byte-addressable little-endian memory
 
 ## Stage 2: Decode
 - [ ] Instruction field extraction (opcode, rd, rs1, rs2, funct3, funct7)
