@@ -9,7 +9,7 @@ Work proceeds in small steps. Each step leaves the test suite passing.
 
 ## Stage 2: Decode
 - [x] Instruction field extraction (opcode, rd, rs1, rs2, funct3, funct7)
-- [ ] Immediate decoding for I, S, B, U, J formats
+- [x] Immediate decoding for I, S, B, U, J formats
 - [ ] Disassembler for readable traces
 
 ## Stage 3: Execute (RV32I)
