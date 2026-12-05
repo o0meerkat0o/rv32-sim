@@ -8,7 +8,7 @@ Work proceeds in small steps. Each step leaves the test suite passing.
 - [x] Byte-addressable little-endian memory
 
 ## Stage 2: Decode
-- [ ] Instruction field extraction (opcode, rd, rs1, rs2, funct3, funct7)
+- [x] Instruction field extraction (opcode, rd, rs1, rs2, funct3, funct7)
 - [ ] Immediate decoding for I, S, B, U, J formats
 - [ ] Disassembler for readable traces
 
