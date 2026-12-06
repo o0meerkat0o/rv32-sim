@@ -1,0 +1,45 @@
+"""Tiny instruction encoders for building test programs."""
+
+M32 = 0xFFFFFFFF
+
+
+def r_type(funct7: int, rs2: int, rs1: int, funct3: int, rd: int, opcode: int = 0x33) -> int:
+    return (funct7 << 25) | (rs2 << 20) | (rs1 << 15) | (funct3 << 12) | (rd << 7) | opcode
+
+
+def i_type(imm: int, rs1: int, funct3: int, rd: int, opcode: int = 0x13) -> int:
+    return ((imm & 0xFFF) << 20) | (rs1 << 15) | (funct3 << 12) | (rd << 7) | opcode
+
+
+def u_type(imm20: int, rd: int, opcode: int) -> int:
+    return ((imm20 & 0xFFFFF) << 12) | (rd << 7) | opcode
+
+
+R_OPS = {
+    "add": (0x00, 0), "sub": (0x20, 0), "sll": (0x00, 1), "slt": (0x00, 2),
+    "sltu": (0x00, 3), "xor": (0x00, 4), "srl": (0x00, 5), "sra": (0x20, 5),
+    "or": (0x00, 6), "and": (0x00, 7),
+}
+I_OPS = {"addi": 0, "slti": 2, "sltiu": 3, "xori": 4, "ori": 6, "andi": 7}
+
+
+def r(name: str, rd: int, rs1: int, rs2: int) -> int:
+    funct7, funct3 = R_OPS[name]
+    return r_type(funct7, rs2, rs1, funct3, rd)
+
+
+def i(name: str, rd: int, rs1: int, imm: int) -> int:
+    return i_type(imm, rs1, I_OPS[name], rd)
+
+
+def shift_i(name: str, rd: int, rs1: int, shamt: int) -> int:
+    funct3, funct7 = {"slli": (1, 0x00), "srli": (5, 0x00), "srai": (5, 0x20)}[name]
+    return r_type(funct7, shamt, rs1, funct3, rd, 0x13)
+
+
+def lui(rd: int, imm20: int) -> int:
+    return u_type(imm20, rd, 0x37)
+
+
+def auipc(rd: int, imm20: int) -> int:
+    return u_type(imm20, rd, 0x17)

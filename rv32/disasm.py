@@ -1,5 +1,7 @@
 """Disassembler: turn RV32I instruction words into assembly text."""
 
+from __future__ import annotations
+
 from rv32.decode import extract_fields, imm_b, imm_i, imm_j, imm_s, imm_u
 from rv32.regfile import ABI_NAMES
 

@@ -6,3 +6,9 @@
 
 ## 2026-12-05 (disassembler)
 - Added `rv32/disasm.py` with `disassemble(word, pc=None)`, covering all RV32I instructions in ABI register names. Branch and jump offsets print as signed byte offsets, with the absolute target (wrapped to 32 bits) as a comment when `pc` is given. Words that are not valid RV32I (reserved funct3/funct7 values, nonzero rd on ebreak/ecall, the all-zero word) print as `.word 0x...` instead of raising, so traces can run over data. Fence is not decoded yet and falls into that case.
+
+## 2026-12-05 (execute: ALU, LUI, AUIPC)
+- Added `rv32/cpu.py` with a `CPU` class (registers, memory, pc) and `step()`, which fetches and executes one instruction. This step covers the register and immediate arithmetic/logic/shift/compare instructions plus LUI and AUIPC. Anything else raises `IllegalInstruction`, which carries the word and pc; architectural state is left untouched when that happens.
+- Shift amounts use only the low 5 bits of rs2 (or the shamt field). SLTIU sign-extends the immediate before the unsigned comparison. Reserved funct7 values (including the M-extension ones) are rejected rather than silently decoded as base instructions. All results are masked to 32 bits and the pc wraps at 2**32.
+- Added `from __future__ import annotations` to `cpu.py` and `disasm.py` so the `int | None` annotations work on Python 3.9, which `pyproject.toml` still allows.
+- Tests live in `tests/test_cpu_alu.py`, with small instruction encoders in `tests/rvenc.py` that are reused by later execute tests.
