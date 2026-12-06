@@ -12,3 +12,8 @@
 - Shift amounts use only the low 5 bits of rs2 (or the shamt field). SLTIU sign-extends the immediate before the unsigned comparison. Reserved funct7 values (including the M-extension ones) are rejected rather than silently decoded as base instructions. All results are masked to 32 bits and the pc wraps at 2**32.
 - Added `from __future__ import annotations` to `cpu.py` and `disasm.py` so the `int | None` annotations work on Python 3.9, which `pyproject.toml` still allows.
 - Tests live in `tests/test_cpu_alu.py`, with small instruction encoders in `tests/rvenc.py` that are reused by later execute tests.
+
+## 2026-12-05 (execute: loads and stores)
+- `CPU.step()` now handles LB/LH/LW/LBU/LHU and SB/SH/SW. The effective address is `rs1 + signed imm`, wrapped to 32 bits. Sub-word loads sign- or zero-extend as the opcode requires; stores write only their width.
+- Misaligned halfword and word accesses raise `MisalignedAccess` (carrying address and size) instead of being split into bytes. Faults, whether misaligned, out of range or illegal, are checked before any register, memory or pc update, so a faulting instruction leaves state unchanged. Reserved width encodings (funct3 of 3, 6 or 7 for loads, 3 or above for stores) raise `IllegalInstruction`.
+- Tests are in `tests/test_cpu_mem.py`; `tests/rvenc.py` gained load and store encoders.

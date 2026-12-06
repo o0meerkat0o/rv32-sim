@@ -43,3 +43,18 @@ def lui(rd: int, imm20: int) -> int:
 
 def auipc(rd: int, imm20: int) -> int:
     return u_type(imm20, rd, 0x17)
+
+
+LOADS = {"lb": 0, "lh": 1, "lw": 2, "lbu": 4, "lhu": 5}
+STORES = {"sb": 0, "sh": 1, "sw": 2}
+
+
+def load(name: str, rd: int, rs1: int, imm: int) -> int:
+    return i_type(imm, rs1, LOADS[name], rd, 0x03)
+
+
+def store(name: str, rs2: int, rs1: int, imm: int) -> int:
+    return (
+        (((imm >> 5) & 0x7F) << 25) | (rs2 << 20) | (rs1 << 15)
+        | (STORES[name] << 12) | ((imm & 0x1F) << 7) | 0x23
+    )

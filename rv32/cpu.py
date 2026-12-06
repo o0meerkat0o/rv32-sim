@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from rv32.decode import MASK32, extract_fields, imm_i, imm_u
+from rv32.decode import MASK32, extract_fields, imm_i, imm_s, imm_u
 from rv32.memory import Memory
 from rv32.regfile import RegisterFile
 
@@ -14,6 +14,21 @@ class IllegalInstruction(Exception):
         super().__init__(f"illegal instruction {word:#010x} at pc={pc:#x}")
         self.word = word
         self.pc = pc
+
+
+class MisalignedAccess(Exception):
+    """Raised when a load or store address is not a multiple of its width."""
+
+    def __init__(self, addr: int, size: int) -> None:
+        super().__init__(f"misaligned {size}-byte access at {addr:#010x}")
+        self.addr = addr
+        self.size = size
+
+
+# funct3 -> (width in bytes, sign-extend)
+_LOAD_KINDS = {0: (1, True), 1: (2, True), 2: (4, False), 4: (1, False), 5: (2, False)}
+# funct3 -> width in bytes
+_STORE_WIDTHS = {0: 1, 1: 2, 2: 4}
 
 
 def _signed(value: int) -> int:
@@ -61,6 +76,11 @@ class CPU:
         self.regs = RegisterFile()
         self.pc = pc
 
+    @staticmethod
+    def _check_alignment(addr: int, size: int) -> None:
+        if addr % size:
+            raise MisalignedAccess(addr, size)
+
     def step(self) -> None:
         """Fetch, decode and execute the instruction at pc."""
         word = self.memory.load(self.pc, 4)
@@ -89,6 +109,21 @@ class CPU:
             if result is None:
                 raise IllegalInstruction(word, self.pc)
             self.regs.write(f.rd, result)
+        elif op == 0x03:  # loads
+            if f.funct3 not in _LOAD_KINDS:
+                raise IllegalInstruction(word, self.pc)
+            size, signed = _LOAD_KINDS[f.funct3]
+            addr = (self.regs.read(f.rs1) + imm_i(word)) & MASK32
+            self._check_alignment(addr, size)
+            # Sign extension happens in Memory.load; mask back to 32 bits.
+            self.regs.write(f.rd, self.memory.load(addr, size, signed=signed) & MASK32)
+        elif op == 0x23:  # stores
+            if f.funct3 not in _STORE_WIDTHS:
+                raise IllegalInstruction(word, self.pc)
+            size = _STORE_WIDTHS[f.funct3]
+            addr = (self.regs.read(f.rs1) + imm_s(word)) & MASK32
+            self._check_alignment(addr, size)
+            self.memory.store(addr, size, self.regs.read(f.rs2))
         elif op == 0x37:  # LUI
             self.regs.write(f.rd, imm_u(word) & MASK32)
         elif op == 0x17:  # AUIPC
