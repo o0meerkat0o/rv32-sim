@@ -25,6 +25,23 @@ class MisalignedAccess(Exception):
         self.size = size
 
 
+class Halted(Exception):
+    """Raised when `step` is called on a CPU that has already halted."""
+
+
+class UnsupportedSyscall(Exception):
+    """Raised for an ECALL whose syscall number (a7) is not implemented."""
+
+    def __init__(self, number: int, pc: int) -> None:
+        super().__init__(f"unsupported ecall {number} at pc={pc:#x}")
+        self.number = number
+        self.pc = pc
+
+
+# ECALL with a7 == SYS_EXIT halts the CPU; a0 is the exit code.
+SYS_EXIT = 93
+
+
 class InstructionAddressMisaligned(Exception):
     """Raised when a taken branch or jump targets a non-4-byte-aligned address."""
 
@@ -101,6 +118,8 @@ class CPU:
         self.memory = memory if memory is not None else Memory()
         self.regs = RegisterFile()
         self.pc = pc
+        self.halted = False
+        self.exit_code: int | None = None  # set by ECALL exit; None after EBREAK
 
     @staticmethod
     def _check_alignment(addr: int, size: int) -> None:
@@ -115,7 +134,13 @@ class CPU:
         return target
 
     def step(self) -> None:
-        """Fetch, decode and execute the instruction at pc."""
+        """Fetch, decode and execute the instruction at pc.
+
+        ECALL (a7 == 93) and EBREAK halt the CPU and leave pc pointing at the
+        halting instruction. Stepping a halted CPU raises `Halted`.
+        """
+        if self.halted:
+            raise Halted()
         word = self.memory.load(self.pc, 4)
         f = extract_fields(word)
         next_pc = (self.pc + 4) & MASK32
@@ -178,7 +203,31 @@ class CPU:
             target = self._jump_target((self.regs.read(f.rs1) + imm_i(word)) & ~1)
             self.regs.write(f.rd, next_pc)
             next_pc = target
+        elif op == 0x73:  # SYSTEM: only ECALL and EBREAK exist in base RV32I
+            if word == 0x00000073:
+                number = self.regs.read(17)
+                if number != SYS_EXIT:
+                    raise UnsupportedSyscall(number, self.pc)
+                self.exit_code = self.regs.read(10)
+            elif word == 0x00100073:
+                self.exit_code = None
+            else:
+                raise IllegalInstruction(word, self.pc)
+            self.halted = True
+            return
         else:
             raise IllegalInstruction(word, self.pc)
 
         self.pc = next_pc
+
+    def run(self, max_steps: int | None = None) -> int:
+        """Step until the CPU halts or `max_steps` instructions have run.
+
+        Returns the number of instructions executed (the halting ECALL/EBREAK
+        counts as one).
+        """
+        count = 0
+        while not self.halted and (max_steps is None or count < max_steps):
+            self.step()
+            count += 1
+        return count

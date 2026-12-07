@@ -81,3 +81,7 @@ def jal(rd: int, offset: int) -> int:
 
 def jalr(rd: int, rs1: int, imm: int) -> int:
     return i_type(imm, rs1, 0, rd, 0x67)
+
+
+ECALL = 0x00000073
+EBREAK = 0x00100073

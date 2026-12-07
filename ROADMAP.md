@@ -18,7 +18,7 @@ Work proceeds in small steps. Each step leaves the test suite passing.
 - [x] Loads and stores (byte, half, word, sign and zero extension)
 - [x] Branches and jumps (JAL, JALR)
 - [x] LUI, AUIPC
-- [ ] ECALL / EBREAK and a halt convention
+- [x] ECALL / EBREAK and a halt convention
 
 ## Stage 4: Assembler
 - [ ] Tokenizer and parser

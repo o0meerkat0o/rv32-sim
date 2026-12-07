@@ -22,3 +22,9 @@
 - `CPU.step()` now executes BEQ/BNE/BLT/BGE/BLTU/BGEU, JAL and JALR. Branch targets are `pc + imm_b`, JAL targets `pc + imm_j`, JALR targets `(rs1 + imm_i) & ~1`; all wrap to 32 bits. JAL and JALR write `pc + 4` to rd (a no-op for x0), and JALR reads rs1 before writing rd so `jalr x1, 8(x1)` works.
 - The core implements base RV32I without the C extension, so a taken branch or jump to an address that is not 4-byte aligned raises the new `InstructionAddressMisaligned` before any state changes (no link write, pc unchanged). A branch that is not taken never checks its target. Reserved branch funct3 values (2, 3) and JALR with nonzero funct3 raise `IllegalInstruction`.
 - Tests are in `tests/test_cpu_branch.py`; `tests/rvenc.py` gained `branch`, `jal` and `jalr` encoders.
+
+## 2026-12-07 (execute: ECALL, EBREAK, halt convention)
+- Halt convention: `ECALL` with a7 (x17) = 93 halts the CPU and records a0 as `exit_code`; `EBREAK` halts with `exit_code = None`. In both cases pc is left pointing at the halting instruction and `CPU.halted` becomes true. Stepping a halted CPU raises `Halted`. An ECALL with any other a7 raises `UnsupportedSyscall` and leaves the CPU running and unchanged.
+- Only the exact words 0x00000073 (ECALL) and 0x00100073 (EBREAK) are accepted in the SYSTEM opcode; nonzero rd/rs1, other funct12 values and CSR funct3 values raise `IllegalInstruction`.
+- Added `CPU.run(max_steps=None)`, which steps until halt or the step limit and returns the number of instructions executed.
+- Tests are in `tests/test_cpu_system.py`.
