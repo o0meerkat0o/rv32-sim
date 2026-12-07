@@ -16,7 +16,7 @@ Work proceeds in small steps. Each step leaves the test suite passing.
 - [x] Arithmetic and logic (register and immediate forms)
 - [x] Shifts, comparisons
 - [x] Loads and stores (byte, half, word, sign and zero extension)
-- [ ] Branches and jumps (JAL, JALR)
+- [x] Branches and jumps (JAL, JALR)
 - [x] LUI, AUIPC
 - [ ] ECALL / EBREAK and a halt convention
 

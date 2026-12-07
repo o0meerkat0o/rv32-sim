@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from rv32.decode import MASK32, extract_fields, imm_i, imm_s, imm_u
+from rv32.decode import MASK32, extract_fields, imm_b, imm_i, imm_j, imm_s, imm_u
 from rv32.memory import Memory
 from rv32.regfile import RegisterFile
 
@@ -25,10 +25,36 @@ class MisalignedAccess(Exception):
         self.size = size
 
 
+class InstructionAddressMisaligned(Exception):
+    """Raised when a taken branch or jump targets a non-4-byte-aligned address."""
+
+    def __init__(self, target: int, pc: int) -> None:
+        super().__init__(f"misaligned jump target {target:#010x} at pc={pc:#x}")
+        self.target = target
+        self.pc = pc
+
+
 # funct3 -> (width in bytes, sign-extend)
 _LOAD_KINDS = {0: (1, True), 1: (2, True), 2: (4, False), 4: (1, False), 5: (2, False)}
 # funct3 -> width in bytes
 _STORE_WIDTHS = {0: 1, 1: 2, 2: 4}
+
+
+def _branch_taken(funct3: int, a: int, b: int) -> bool | None:
+    """Evaluate a branch condition on unsigned operands; None if funct3 is reserved."""
+    if funct3 == 0:
+        return a == b
+    if funct3 == 1:
+        return a != b
+    if funct3 == 4:
+        return _signed(a) < _signed(b)
+    if funct3 == 5:
+        return _signed(a) >= _signed(b)
+    if funct3 == 6:
+        return a < b
+    if funct3 == 7:
+        return a >= b
+    return None
 
 
 def _signed(value: int) -> int:
@@ -81,6 +107,13 @@ class CPU:
         if addr % size:
             raise MisalignedAccess(addr, size)
 
+    def _jump_target(self, target: int) -> int:
+        """Wrap a control-transfer target to 32 bits and check 4-byte alignment."""
+        target &= MASK32
+        if target & 3:
+            raise InstructionAddressMisaligned(target, self.pc)
+        return target
+
     def step(self) -> None:
         """Fetch, decode and execute the instruction at pc."""
         word = self.memory.load(self.pc, 4)
@@ -128,6 +161,23 @@ class CPU:
             self.regs.write(f.rd, imm_u(word) & MASK32)
         elif op == 0x17:  # AUIPC
             self.regs.write(f.rd, (self.pc + imm_u(word)) & MASK32)
+        elif op == 0x63:  # branches
+            taken = _branch_taken(f.funct3, self.regs.read(f.rs1), self.regs.read(f.rs2))
+            if taken is None:
+                raise IllegalInstruction(word, self.pc)
+            if taken:
+                next_pc = self._jump_target(self.pc + imm_b(word))
+        elif op == 0x6F:  # JAL
+            target = self._jump_target(self.pc + imm_j(word))
+            self.regs.write(f.rd, next_pc)
+            next_pc = target
+        elif op == 0x67:  # JALR
+            if f.funct3 != 0:
+                raise IllegalInstruction(word, self.pc)
+            # Read rs1 before writing rd: they may be the same register.
+            target = self._jump_target((self.regs.read(f.rs1) + imm_i(word)) & ~1)
+            self.regs.write(f.rd, next_pc)
+            next_pc = target
         else:
             raise IllegalInstruction(word, self.pc)
 

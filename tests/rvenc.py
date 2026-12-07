@@ -58,3 +58,26 @@ def store(name: str, rs2: int, rs1: int, imm: int) -> int:
         (((imm >> 5) & 0x7F) << 25) | (rs2 << 20) | (rs1 << 15)
         | (STORES[name] << 12) | ((imm & 0x1F) << 7) | 0x23
     )
+
+
+BRANCHES = {"beq": 0, "bne": 1, "blt": 4, "bge": 5, "bltu": 6, "bgeu": 7}
+
+
+def branch(name: str, rs1: int, rs2: int, offset: int) -> int:
+    return (
+        (((offset >> 12) & 1) << 31) | (((offset >> 5) & 0x3F) << 25)
+        | (rs2 << 20) | (rs1 << 15) | (BRANCHES[name] << 12)
+        | (((offset >> 1) & 0xF) << 8) | (((offset >> 11) & 1) << 7) | 0x63
+    )
+
+
+def jal(rd: int, offset: int) -> int:
+    return (
+        (((offset >> 20) & 1) << 31) | (((offset >> 1) & 0x3FF) << 21)
+        | (((offset >> 11) & 1) << 20) | (((offset >> 12) & 0xFF) << 12)
+        | (rd << 7) | 0x6F
+    )
+
+
+def jalr(rd: int, rs1: int, imm: int) -> int:
+    return i_type(imm, rs1, 0, rd, 0x67)
