@@ -1,0 +1,246 @@
+"""Tokenizer and parser for RV32I assembly source.
+
+``parse_source`` turns text into a list of ``Statement`` objects. It does not
+resolve labels or encode anything; that is left to later assembler passes.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import List, Optional, Tuple, Union
+
+from rv32.regfile import ABI_NAMES
+
+
+class AsmError(Exception):
+    """A syntax error in assembly source, tagged with its 1-based line."""
+
+    def __init__(self, line: int, message: str) -> None:
+        super().__init__(f"line {line}: {message}")
+        self.line = line
+        self.message = message
+
+
+@dataclass(frozen=True)
+class Register:
+    index: int
+
+
+@dataclass(frozen=True)
+class Immediate:
+    value: int
+
+
+@dataclass(frozen=True)
+class Symbol:
+    name: str
+
+
+@dataclass(frozen=True)
+class StringLiteral:
+    value: bytes
+
+
+@dataclass(frozen=True)
+class Reloc:
+    """``%hi(x)`` or ``%lo(x)`` where x is a symbol or an integer."""
+
+    kind: str
+    target: Union[Symbol, Immediate]
+
+
+@dataclass(frozen=True)
+class MemRef:
+    """``offset(base)``; the offset defaults to ``Immediate(0)``."""
+
+    offset: Union[Immediate, Symbol, Reloc]
+    base: Register
+
+
+Operand = Union[Register, Immediate, Symbol, StringLiteral, Reloc, MemRef]
+
+
+@dataclass
+class Statement:
+    line: int
+    labels: List[str] = field(default_factory=list)
+    op: Optional[str] = None  # lower-case mnemonic or directive (with its dot)
+    operands: List[Operand] = field(default_factory=list)
+
+
+_REGISTERS = {name: i for i, name in enumerate(ABI_NAMES)}
+_REGISTERS["fp"] = 8
+_REGISTERS.update({f"x{i}": i for i in range(32)})
+
+_IDENT = r"[A-Za-z_.$][A-Za-z0-9_.$]*"
+_IDENT_RE = re.compile(_IDENT + r"\Z")
+_LABEL_RE = re.compile(r"\s*(" + _IDENT + r")\s*:")
+_INT_RE = re.compile(r"[+-]?(0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|[0-9][0-9_]*)\Z")
+_MEM_RE = re.compile(r"(.*)\(\s*([^()]*?)\s*\)\Z")
+_RELOC_RE = re.compile(r"%(hi|lo)\(\s*([^()]*?)\s*\)\Z")
+_SIMPLE_ESCAPES = {"n": 10, "t": 9, "r": 13, "0": 0, "\\": 92, '"': 34, "'": 39}
+
+
+def strip_comment(text: str) -> str:
+    """Remove a trailing ``#`` or ``;`` comment, ignoring quoted text."""
+    quote: Optional[str] = None
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            if ch == "\\":
+                i += 1
+            elif ch == quote:
+                quote = None
+        elif ch in "\"'":
+            quote = ch
+        elif ch in "#;":
+            return text[:i]
+        i += 1
+    return text
+
+
+def split_operands(text: str, line: int = 0) -> List[str]:
+    """Split on commas that are outside quotes and parentheses."""
+    parts: List[str] = []
+    depth = 0
+    quote: Optional[str] = None
+    current: List[str] = []
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            current.append(ch)
+            if ch == "\\" and i + 1 < len(text):
+                i += 1
+                current.append(text[i])
+            elif ch == quote:
+                quote = None
+        elif ch in "\"'":
+            quote = ch
+            current.append(ch)
+        elif ch == "(":
+            depth += 1
+            current.append(ch)
+        elif ch == ")":
+            depth -= 1
+            if depth < 0:
+                raise AsmError(line, "unbalanced ')'")
+            current.append(ch)
+        elif ch == "," and depth == 0:
+            parts.append("".join(current).strip())
+            current = []
+        else:
+            current.append(ch)
+        i += 1
+    if quote:
+        raise AsmError(line, "unterminated string or character literal")
+    if depth:
+        raise AsmError(line, "unbalanced '('")
+    last = "".join(current).strip()
+    if parts or last:
+        parts.append(last)
+    if any(p == "" for p in parts):
+        raise AsmError(line, "empty operand")
+    return parts
+
+
+def _unescape(body: str, line: int) -> bytes:
+    out = bytearray()
+    i = 0
+    while i < len(body):
+        ch = body[i]
+        if ch != "\\":
+            out += ch.encode("utf-8")
+            i += 1
+            continue
+        i += 1
+        if i >= len(body):
+            raise AsmError(line, "dangling backslash in literal")
+        esc = body[i]
+        if esc in _SIMPLE_ESCAPES:
+            out.append(_SIMPLE_ESCAPES[esc])
+            i += 1
+        elif esc == "x":
+            digits = body[i + 1 : i + 3]
+            if len(digits) != 2 or not re.fullmatch(r"[0-9a-fA-F]{2}", digits):
+                raise AsmError(line, "bad \\x escape")
+            out.append(int(digits, 16))
+            i += 3
+        else:
+            raise AsmError(line, f"unknown escape '\\{esc}'")
+    return bytes(out)
+
+
+def parse_operand(text: str, line: int = 0) -> Operand:
+    """Parse a single operand."""
+    text = text.strip()
+    if not text:
+        raise AsmError(line, "empty operand")
+    if text[0] == '"':
+        if len(text) < 2 or text[-1] != '"':
+            raise AsmError(line, "unterminated string literal")
+        return StringLiteral(_unescape(text[1:-1], line))
+    if text[0] == "'":
+        if len(text) < 3 or text[-1] != "'":
+            raise AsmError(line, "bad character literal")
+        data = _unescape(text[1:-1], line)
+        if len(data) != 1:
+            raise AsmError(line, "character literal must be one byte")
+        return Immediate(data[0])
+    if text.lower() in _REGISTERS:
+        return Register(_REGISTERS[text.lower()])
+    if _INT_RE.match(text):
+        return Immediate(int(text.replace("_", ""), 0))
+    reloc = _RELOC_RE.match(text)
+    if reloc:
+        inner = parse_operand(reloc.group(2), line)
+        if not isinstance(inner, (Symbol, Immediate)):
+            raise AsmError(line, f"%{reloc.group(1)} needs a symbol or integer")
+        return Reloc(reloc.group(1), inner)
+    mem = _MEM_RE.match(text)
+    if mem:
+        base = parse_operand(mem.group(2), line)
+        if not isinstance(base, Register):
+            raise AsmError(line, f"expected a register inside parentheses: {text!r}")
+        offset_text = mem.group(1).strip()
+        offset = parse_operand(offset_text, line) if offset_text else Immediate(0)
+        if not isinstance(offset, (Immediate, Symbol, Reloc)):
+            raise AsmError(line, f"bad memory offset: {offset_text!r}")
+        return MemRef(offset, base)
+    if _IDENT_RE.match(text):
+        return Symbol(text)
+    raise AsmError(line, f"cannot parse operand {text!r}")
+
+
+def parse_line(text: str, line: int = 1) -> Optional[Statement]:
+    """Parse one source line; returns None if it holds nothing."""
+    rest = strip_comment(text)
+    labels: List[str] = []
+    while True:
+        m = _LABEL_RE.match(rest)
+        if not m:
+            break
+        labels.append(m.group(1))
+        rest = rest[m.end():]
+    rest = rest.strip()
+    if not rest:
+        return Statement(line, labels) if labels else None
+    pieces = rest.split(None, 1)
+    op = pieces[0].lower()
+    if not _IDENT_RE.match(pieces[0]):
+        raise AsmError(line, f"bad mnemonic {pieces[0]!r}")
+    operand_texts = split_operands(pieces[1], line) if len(pieces) > 1 else []
+    operands = [parse_operand(t, line) for t in operand_texts]
+    return Statement(line, labels, op, operands)
+
+
+def parse_source(source: str) -> List[Statement]:
+    """Parse a whole program into statements, in source order."""
+    statements: List[Statement] = []
+    for number, text in enumerate(source.splitlines(), start=1):
+        stmt = parse_line(text, number)
+        if stmt is not None:
+            statements.append(stmt)
+    return statements

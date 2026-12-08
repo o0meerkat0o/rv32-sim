@@ -21,7 +21,7 @@ Work proceeds in small steps. Each step leaves the test suite passing.
 - [x] ECALL / EBREAK and a halt convention
 
 ## Stage 4: Assembler
-- [ ] Tokenizer and parser
+- [x] Tokenizer and parser
 - [ ] Labels and two-pass resolution
 - [ ] Pseudo-instructions (li, mv, j, ret, nop, ...)
 - [ ] Directives (.text, .data, .word, .byte, .asciz)

@@ -28,3 +28,9 @@
 - Only the exact words 0x00000073 (ECALL) and 0x00100073 (EBREAK) are accepted in the SYSTEM opcode; nonzero rd/rs1, other funct12 values and CSR funct3 values raise `IllegalInstruction`.
 - Added `CPU.run(max_steps=None)`, which steps until halt or the step limit and returns the number of instructions executed.
 - Tests are in `tests/test_cpu_system.py`.
+
+## 2026-12-07 (assembler: tokenizer and parser)
+- Added `rv32/asm_parse.py`. `parse_source(text)` returns a list of `Statement` objects (line number, leading labels, lower-cased mnemonic or directive, operands). A line may carry several labels, and a label-only line yields a statement with no `op`. Blank and comment-only lines are dropped. Comments start with `#` or `;` and are ignored inside string and character literals.
+- Operands parse to `Register` (x0-x31, ABI names, `fp`), `Immediate` (decimal, `0x`, `0b`, `0o`, `_` separators, character literals), `Symbol`, `StringLiteral` (bytes, with `\n \t \r \0 \\ \" \'` and `\xHH` escapes), `Reloc` (`%hi(...)` and `%lo(...)`) and `MemRef` (`offset(base)`, with the offset optional). Errors raise `AsmError` with the 1-based source line.
+- Nothing is range-checked or resolved yet: immediates keep their written value and symbols stay names. Label resolution and encoding come in the next steps.
+- Tests are in `tests/test_asm_parse.py`.
