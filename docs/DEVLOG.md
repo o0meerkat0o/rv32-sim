@@ -34,3 +34,10 @@
 - Operands parse to `Register` (x0-x31, ABI names, `fp`), `Immediate` (decimal, `0x`, `0b`, `0o`, `_` separators, character literals), `Symbol`, `StringLiteral` (bytes, with `\n \t \r \0 \\ \" \'` and `\xHH` escapes), `Reloc` (`%hi(...)` and `%lo(...)`) and `MemRef` (`offset(base)`, with the offset optional). Errors raise `AsmError` with the 1-based source line.
 - Nothing is range-checked or resolved yet: immediates keep their written value and symbols stay names. Label resolution and encoding come in the next steps.
 - Tests are in `tests/test_asm_parse.py`.
+
+## 2026-12-08 (assembler: labels and two-pass resolution)
+- Added `rv32/assembler.py` with `assemble(source, base=0)`, returning a `Program` (base address, encoded words, symbol table, `to_bytes()` for the little-endian image). Pass one gives each instruction a 4-byte slot and records label addresses (stacked labels and a trailing label are allowed); pass two encodes with the full table, so forward and backward references both work.
+- Covers every base RV32I instruction the CPU executes. A `Symbol` in a branch or `jal` target is pc-relative; a plain number there is the raw byte offset. A symbol in an integer position is the label's absolute address, and `%hi`/`%lo` split a value with the usual rounding so that a negative low half is compensated in the high part. `jalr` accepts both `rd, rs1, imm` and `rd, imm(rs1)`.
+- Field encoders range-check their input: 12-bit immediates and offsets, shift amounts 0-31, branch offsets (even, -4096..4094), jump offsets (even, within +-1 MiB), and U-type immediates (signed or unsigned 20-bit). Every failure surfaces as an `AsmError` with the source line. Duplicate and undefined labels, wrong operand counts and kinds, and unknown mnemonics are also reported that way.
+- Pseudo-instructions and directives are still rejected (directives with a specific message); they are the next roadmap items.
+- Tests are in `tests/test_assembler.py`: comparison against the reference encoders in `tests/rvenc.py`, immediate edge values, label resolution, and an assembled loop run on the CPU.

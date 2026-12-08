@@ -1,0 +1,273 @@
+"""Two-pass assembler for base RV32I instructions.
+
+Pass one walks the parsed statements, assigns every instruction a 4-byte slot
+and records where each label lands. Pass two encodes each instruction with
+the label table available, so forward and backward references both resolve.
+
+Operand conventions:
+
+* A ``Symbol`` in a branch or ``jal`` target position is a label, and the
+  encoded offset is ``label - pc``.
+* An ``Immediate`` in a branch or ``jal`` target position is the raw byte
+  offset, written as it should be encoded.
+* A ``Symbol`` anywhere an integer is expected stands for the label's
+  absolute address. ``%hi(x)`` and ``%lo(x)`` split a value so that
+  ``lui rd, %hi(x)`` followed by ``addi rd, rd, %lo(x)`` rebuilds it.
+
+Pseudo-instructions and data directives are not handled yet.
+"""
+
+from __future__ import annotations
+
+import struct
+from dataclasses import dataclass, field
+from typing import Dict, List
+
+from rv32.asm_parse import (
+    AsmError,
+    Immediate,
+    MemRef,
+    Operand,
+    Register,
+    Reloc,
+    Statement,
+    Symbol,
+    parse_source,
+)
+
+MASK32 = 0xFFFFFFFF
+
+R_OPS = {
+    "add": (0x00, 0), "sub": (0x20, 0), "sll": (0x00, 1), "slt": (0x00, 2),
+    "sltu": (0x00, 3), "xor": (0x00, 4), "srl": (0x00, 5), "sra": (0x20, 5),
+    "or": (0x00, 6), "and": (0x00, 7),
+}
+I_OPS = {"addi": 0, "slti": 2, "sltiu": 3, "xori": 4, "ori": 6, "andi": 7}
+SHIFT_OPS = {"slli": (0x00, 1), "srli": (0x00, 5), "srai": (0x20, 5)}
+LOAD_OPS = {"lb": 0, "lh": 1, "lw": 2, "lbu": 4, "lhu": 5}
+STORE_OPS = {"sb": 0, "sh": 1, "sw": 2}
+BRANCH_OPS = {"beq": 0, "bne": 1, "blt": 4, "bge": 5, "bltu": 6, "bgeu": 7}
+U_OPS = {"lui": 0x37, "auipc": 0x17}
+
+ECALL = 0x00000073
+EBREAK = 0x00100073
+
+
+@dataclass
+class Program:
+    """Assembler output: encoded words, load address and the symbol table."""
+
+    base: int = 0
+    words: List[int] = field(default_factory=list)
+    symbols: Dict[str, int] = field(default_factory=dict)
+
+    def to_bytes(self) -> bytes:
+        """The program image as little-endian bytes."""
+        return struct.pack(f"<{len(self.words)}I", *self.words)
+
+
+# --- field encoders -------------------------------------------------------
+
+def _check_range(value: int, lo: int, hi: int, what: str) -> None:
+    if not lo <= value <= hi:
+        raise ValueError(f"{what} {value} out of range [{lo}, {hi}]")
+
+
+def encode_r(funct7: int, rs2: int, rs1: int, funct3: int, rd: int, opcode: int) -> int:
+    return (funct7 << 25) | (rs2 << 20) | (rs1 << 15) | (funct3 << 12) | (rd << 7) | opcode
+
+
+def encode_i(imm: int, rs1: int, funct3: int, rd: int, opcode: int) -> int:
+    _check_range(imm, -2048, 2047, "12-bit immediate")
+    return ((imm & 0xFFF) << 20) | (rs1 << 15) | (funct3 << 12) | (rd << 7) | opcode
+
+
+def encode_s(imm: int, rs2: int, rs1: int, funct3: int) -> int:
+    _check_range(imm, -2048, 2047, "12-bit offset")
+    imm &= 0xFFF
+    return (
+        ((imm >> 5) << 25) | (rs2 << 20) | (rs1 << 15) | (funct3 << 12)
+        | ((imm & 0x1F) << 7) | 0x23
+    )
+
+
+def encode_b(offset: int, rs2: int, rs1: int, funct3: int) -> int:
+    _check_range(offset, -4096, 4094, "branch offset")
+    if offset & 1:
+        raise ValueError(f"branch offset {offset} is odd")
+    offset &= 0x1FFF
+    return (
+        (((offset >> 12) & 1) << 31) | (((offset >> 5) & 0x3F) << 25)
+        | (rs2 << 20) | (rs1 << 15) | (funct3 << 12)
+        | (((offset >> 1) & 0xF) << 8) | (((offset >> 11) & 1) << 7) | 0x63
+    )
+
+
+def encode_u(imm20: int, rd: int, opcode: int) -> int:
+    _check_range(imm20, -(1 << 19), (1 << 20) - 1, "20-bit immediate")
+    return ((imm20 & 0xFFFFF) << 12) | (rd << 7) | opcode
+
+
+def encode_j(offset: int, rd: int) -> int:
+    _check_range(offset, -(1 << 20), (1 << 20) - 2, "jump offset")
+    if offset & 1:
+        raise ValueError(f"jump offset {offset} is odd")
+    offset &= 0x1FFFFF
+    return (
+        (((offset >> 20) & 1) << 31) | (((offset >> 1) & 0x3FF) << 21)
+        | (((offset >> 11) & 1) << 20) | (((offset >> 12) & 0xFF) << 12)
+        | (rd << 7) | 0x6F
+    )
+
+
+# --- operand helpers ------------------------------------------------------
+
+def _hi(value: int) -> int:
+    return ((value + 0x800) >> 12) & 0xFFFFF
+
+
+def _lo(value: int) -> int:
+    low = value & 0xFFF
+    return low - 0x1000 if low & 0x800 else low
+
+
+class _Context:
+    """Per-statement view used while encoding, to raise errors with a line."""
+
+    def __init__(self, stmt: Statement, pc: int, symbols: Dict[str, int]) -> None:
+        self.stmt = stmt
+        self.pc = pc
+        self.symbols = symbols
+
+    def error(self, message: str) -> AsmError:
+        return AsmError(self.stmt.line, message)
+
+    def expect(self, count: int) -> List[Operand]:
+        ops = self.stmt.operands
+        if len(ops) != count:
+            raise self.error(
+                f"{self.stmt.op} takes {count} operand(s), got {len(ops)}"
+            )
+        return ops
+
+    def reg(self, op: Operand) -> int:
+        if not isinstance(op, Register):
+            raise self.error(f"expected a register, got {op}")
+        return op.index
+
+    def lookup(self, name: str) -> int:
+        if name not in self.symbols:
+            raise self.error(f"undefined label {name!r}")
+        return self.symbols[name]
+
+    def value(self, op: Operand) -> int:
+        """Resolve an integer-valued operand (number, label or %hi/%lo)."""
+        if isinstance(op, Immediate):
+            return op.value
+        if isinstance(op, Symbol):
+            return self.lookup(op.name)
+        if isinstance(op, Reloc):
+            inner = self.value(op.target)
+            return _hi(inner) if op.kind == "hi" else _lo(inner)
+        raise self.error(f"expected an immediate, got {op}")
+
+    def target_offset(self, op: Operand) -> int:
+        """Branch/jump target: a label becomes pc-relative, a number is raw."""
+        if isinstance(op, Symbol):
+            return (self.lookup(op.name) - self.pc)
+        if isinstance(op, Immediate):
+            return op.value
+        raise self.error(f"expected a label or offset, got {op}")
+
+    def mem(self, op: Operand) -> tuple:
+        if not isinstance(op, MemRef):
+            raise self.error(f"expected offset(register), got {op}")
+        return self.value(op.offset), op.base.index
+
+
+def _encode(stmt: Statement, pc: int, symbols: Dict[str, int]) -> int:
+    ctx = _Context(stmt, pc, symbols)
+    op = stmt.op
+    assert op is not None
+    try:
+        if op in R_OPS:
+            rd, rs1, rs2 = ctx.expect(3)
+            funct7, funct3 = R_OPS[op]
+            return encode_r(funct7, ctx.reg(rs2), ctx.reg(rs1), funct3, ctx.reg(rd), 0x33)
+        if op in I_OPS:
+            rd, rs1, imm = ctx.expect(3)
+            return encode_i(ctx.value(imm), ctx.reg(rs1), I_OPS[op], ctx.reg(rd), 0x13)
+        if op in SHIFT_OPS:
+            rd, rs1, amount = ctx.expect(3)
+            shamt = ctx.value(amount)
+            _check_range(shamt, 0, 31, "shift amount")
+            funct7, funct3 = SHIFT_OPS[op]
+            return encode_r(funct7, shamt, ctx.reg(rs1), funct3, ctx.reg(rd), 0x13)
+        if op in LOAD_OPS:
+            rd, ref = ctx.expect(2)
+            offset, base = ctx.mem(ref)
+            return encode_i(offset, base, LOAD_OPS[op], ctx.reg(rd), 0x03)
+        if op in STORE_OPS:
+            rs2, ref = ctx.expect(2)
+            offset, base = ctx.mem(ref)
+            return encode_s(offset, ctx.reg(rs2), base, STORE_OPS[op])
+        if op in BRANCH_OPS:
+            rs1, rs2, target = ctx.expect(3)
+            return encode_b(
+                ctx.target_offset(target), ctx.reg(rs2), ctx.reg(rs1), BRANCH_OPS[op]
+            )
+        if op in U_OPS:
+            rd, imm = ctx.expect(2)
+            return encode_u(ctx.value(imm), ctx.reg(rd), U_OPS[op])
+        if op == "jal":
+            rd, target = ctx.expect(2)
+            return encode_j(ctx.target_offset(target), ctx.reg(rd))
+        if op == "jalr":
+            if len(stmt.operands) == 2:
+                rd, ref = ctx.expect(2)
+                offset, base = ctx.mem(ref)
+            else:
+                rd, rs1, imm = ctx.expect(3)
+                offset, base = ctx.value(imm), ctx.reg(rs1)
+            return encode_i(offset, base, 0, ctx.reg(rd), 0x67)
+        if op == "ecall":
+            ctx.expect(0)
+            return ECALL
+        if op == "ebreak":
+            ctx.expect(0)
+            return EBREAK
+    except ValueError as exc:
+        raise ctx.error(str(exc)) from None
+    if op.startswith("."):
+        raise ctx.error(f"directive {op} is not supported yet")
+    raise ctx.error(f"unknown instruction {op!r}")
+
+
+def assemble_statements(statements: List[Statement], base: int = 0) -> Program:
+    """Run both passes over already-parsed statements."""
+    if base < 0 or base > MASK32 or base % 4:
+        raise ValueError(f"base address {base:#x} must be 4-byte aligned and 32-bit")
+
+    # Pass one: address assignment.
+    symbols: Dict[str, int] = {}
+    placed: List[tuple] = []
+    addr = base
+    for stmt in statements:
+        for label in stmt.labels:
+            if label in symbols:
+                raise AsmError(stmt.line, f"duplicate label {label!r}")
+            symbols[label] = addr
+        if stmt.op is not None:
+            placed.append((stmt, addr))
+            addr += 4
+            if addr > MASK32 + 1:
+                raise AsmError(stmt.line, "program does not fit in 32-bit address space")
+
+    # Pass two: encode.
+    words = [_encode(stmt, pc, symbols) for stmt, pc in placed]
+    return Program(base=base, words=words, symbols=symbols)
+
+
+def assemble(source: str, base: int = 0) -> Program:
+    """Assemble RV32I source text loaded at ``base``."""
+    return assemble_statements(parse_source(source), base)
