@@ -14,7 +14,12 @@ Operand conventions:
   absolute address. ``%hi(x)`` and ``%lo(x)`` split a value so that
   ``lui rd, %hi(x)`` followed by ``addi rd, rd, %lo(x)`` rebuilds it.
 
-Pseudo-instructions and data directives are not handled yet.
+Pseudo-instructions (``li``, ``mv``, ``j``, ``ret``, ``la``, ``call`` ...) are
+expanded to base instructions before addresses are assigned. Their size
+depends only on the statement, never on label values, so pass one stays
+simple: ``li`` takes one word for values in the 12-bit range and two otherwise,
+``la``, ``call`` and ``tail`` always take two. Data directives are not handled
+yet.
 """
 
 from __future__ import annotations
@@ -64,6 +69,124 @@ class Program:
     def to_bytes(self) -> bytes:
         """The program image as little-endian bytes."""
         return struct.pack(f"<{len(self.words)}I", *self.words)
+
+
+# --- pseudo-instruction expansion -----------------------------------------
+
+_ZERO = Register(0)
+_RA = Register(1)
+_T1 = Register(6)
+
+# Operand-free pseudos: name -> (base op, fixed operands).
+_SIMPLE_PSEUDOS = {
+    "nop": ("addi", [_ZERO, _ZERO, Immediate(0)]),
+    "ret": ("jalr", [_ZERO, _RA, Immediate(0)]),
+}
+
+# Branch-with-zero forms: name -> (base op, zero first?)
+_BRANCH_ZERO = {
+    "beqz": ("beq", False), "bnez": ("bne", False),
+    "bgez": ("bge", False), "bltz": ("blt", False),
+    "blez": ("bge", True), "bgtz": ("blt", True),
+}
+# Operand-swapped branches.
+_BRANCH_SWAP = {"bgt": "blt", "ble": "bge", "bgtu": "bltu", "bleu": "bgeu"}
+
+
+def _to_signed32(value: int) -> int:
+    value &= MASK32
+    return value - (1 << 32) if value & 0x80000000 else value
+
+
+def _expand(stmt: Statement) -> List[Statement]:
+    """Replace a pseudo-instruction by base instructions (others pass through)."""
+    op = stmt.op
+    ops = stmt.operands
+
+    def make(new_op: str, *operands: Operand) -> Statement:
+        return Statement(stmt.line, [], new_op, list(operands))
+
+    def need(count: int) -> None:
+        if len(ops) != count:
+            raise AsmError(stmt.line, f"{op} takes {count} operand(s), got {len(ops)}")
+
+    def reg(index: int) -> Register:
+        operand = ops[index]
+        if not isinstance(operand, Register):
+            raise AsmError(stmt.line, f"expected a register, got {operand}")
+        return operand
+
+    if op in _SIMPLE_PSEUDOS:
+        need(0)
+        base_op, operands = _SIMPLE_PSEUDOS[op]
+        return [make(base_op, *operands)]
+    if op == "mv":
+        need(2)
+        return [make("addi", reg(0), reg(1), Immediate(0))]
+    if op == "not":
+        need(2)
+        return [make("xori", reg(0), reg(1), Immediate(-1))]
+    if op == "neg":
+        need(2)
+        return [make("sub", reg(0), _ZERO, reg(1))]
+    if op == "seqz":
+        need(2)
+        return [make("sltiu", reg(0), reg(1), Immediate(1))]
+    if op == "snez":
+        need(2)
+        return [make("sltu", reg(0), _ZERO, reg(1))]
+    if op == "sltz":
+        need(2)
+        return [make("slt", reg(0), reg(1), _ZERO)]
+    if op == "sgtz":
+        need(2)
+        return [make("slt", reg(0), _ZERO, reg(1))]
+    if op in _BRANCH_ZERO:
+        need(2)
+        base_op, zero_first = _BRANCH_ZERO[op]
+        pair = (_ZERO, reg(0)) if zero_first else (reg(0), _ZERO)
+        return [make(base_op, *pair, ops[1])]
+    if op in _BRANCH_SWAP:
+        need(3)
+        return [make(_BRANCH_SWAP[op], reg(1), reg(0), ops[2])]
+    if op == "j":
+        need(1)
+        return [make("jal", _ZERO, ops[0])]
+    if op == "jal" and len(ops) == 1:
+        return [make("jal", _RA, ops[0])]
+    if op == "jr":
+        need(1)
+        return [make("jalr", _ZERO, reg(0), Immediate(0))]
+    if op == "jalr" and len(ops) == 1:
+        return [make("jalr", _RA, reg(0), Immediate(0))]
+    if op == "li":
+        need(2)
+        rd, value = reg(0), ops[1]
+        if not isinstance(value, Immediate):
+            raise AsmError(stmt.line, "li needs a numeric immediate (use la for labels)")
+        if not -(1 << 31) <= value.value <= MASK32:
+            raise AsmError(stmt.line, f"li value {value.value} does not fit in 32 bits")
+        signed = _to_signed32(value.value)
+        if -2048 <= signed <= 2047:
+            return [make("addi", rd, _ZERO, Immediate(signed))]
+        out = [make("lui", rd, Immediate(_hi(signed)))]
+        if _lo(signed):
+            out.append(make("addi", rd, rd, Immediate(_lo(signed))))
+        return out
+    if op == "la":
+        need(2)
+        if not isinstance(ops[1], Symbol):
+            raise AsmError(stmt.line, "la needs a label")
+        return [make("_auipc_pcrel", reg(0), ops[1]),
+                make("_addi_pcrel_lo", reg(0), reg(0), ops[1])]
+    if op in ("call", "tail"):
+        need(1)
+        if not isinstance(ops[0], Symbol):
+            raise AsmError(stmt.line, f"{op} needs a label")
+        link, scratch = (_RA, _RA) if op == "call" else (_ZERO, _T1)
+        return [make("_auipc_pcrel", scratch, ops[0]),
+                make("_jalr_pcrel_lo", link, scratch, ops[0])]
+    return [stmt]
 
 
 # --- field encoders -------------------------------------------------------
@@ -230,6 +353,16 @@ def _encode(stmt: Statement, pc: int, symbols: Dict[str, int]) -> int:
                 rd, rs1, imm = ctx.expect(3)
                 offset, base = ctx.value(imm), ctx.reg(rs1)
             return encode_i(offset, base, 0, ctx.reg(rd), 0x67)
+        if op == "_auipc_pcrel":
+            rd, target = ctx.expect(2)
+            return encode_u(_hi(ctx.target_offset(target)), ctx.reg(rd), 0x17)
+        if op in ("_addi_pcrel_lo", "_jalr_pcrel_lo"):
+            # Second half of a pair: the auipc sits one word earlier.
+            rd, rs1, target = ctx.expect(3)
+            low = _lo(ctx.lookup(target.name) - (pc - 4))
+            if op == "_addi_pcrel_lo":
+                return encode_i(low, ctx.reg(rs1), 0, ctx.reg(rd), 0x13)
+            return encode_i(low, ctx.reg(rs1), 0, ctx.reg(rd), 0x67)
         if op == "ecall":
             ctx.expect(0)
             return ECALL
@@ -252,14 +385,17 @@ def assemble_statements(statements: List[Statement], base: int = 0) -> Program:
     symbols: Dict[str, int] = {}
     placed: List[tuple] = []
     addr = base
-    for stmt in statements:
+    for original in statements:
+        expanded = _expand(original) if original.op is not None else [original]
+        stmt = original
         for label in stmt.labels:
             if label in symbols:
                 raise AsmError(stmt.line, f"duplicate label {label!r}")
             symbols[label] = addr
         if stmt.op is not None:
-            placed.append((stmt, addr))
-            addr += 4
+            for piece in expanded:
+                placed.append((piece, addr))
+                addr += 4
             if addr > MASK32 + 1:
                 raise AsmError(stmt.line, "program does not fit in 32-bit address space")
 

@@ -41,3 +41,9 @@
 - Field encoders range-check their input: 12-bit immediates and offsets, shift amounts 0-31, branch offsets (even, -4096..4094), jump offsets (even, within +-1 MiB), and U-type immediates (signed or unsigned 20-bit). Every failure surfaces as an `AsmError` with the source line. Duplicate and undefined labels, wrong operand counts and kinds, and unknown mnemonics are also reported that way.
 - Pseudo-instructions and directives are still rejected (directives with a specific message); they are the next roadmap items.
 - Tests are in `tests/test_assembler.py`: comparison against the reference encoders in `tests/rvenc.py`, immediate edge values, label resolution, and an assembled loop run on the CPU.
+
+## 2026-12-08 (assembler: pseudo-instructions)
+- Pseudo-instructions are expanded to base instructions in pass one, before addresses are assigned, so a label on a pseudo points at its first word. Expansion size depends only on the statement, never on label values: `li` takes one word for values in -2048..2047 and otherwise `lui` plus `addi` (the `addi` is dropped when the low 12 bits are zero); `la`, `call` and `tail` always take two words.
+- Supported: `nop`, `mv`, `not`, `neg`, `seqz`, `snez`, `sltz`, `sgtz`, `beqz`, `bnez`, `bgez`, `bltz`, `blez`, `bgtz`, `bgt`, `ble`, `bgtu`, `bleu`, `j`, one-operand `jal` and `jalr`, `jr`, `ret`, `li`, `la`, `call`, `tail`.
+- `li` accepts -2^31..2^32-1 and wraps to 32 bits, so `li a0, -1` and `li a0, 0xFFFFFFFF` assemble identically. It requires a numeric immediate; a label there is an error that points to `la`. `la`, `call` and `tail` are pc-relative (`auipc` plus `addi` or `jalr`) and need a label; the low half is computed against the `auipc` address so a negative low half is compensated in the high part.
+- Tests are in `tests/test_pseudo.py`, including running `li` values on the CPU and a call/ret round trip.
