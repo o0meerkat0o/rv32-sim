@@ -47,3 +47,10 @@
 - Supported: `nop`, `mv`, `not`, `neg`, `seqz`, `snez`, `sltz`, `sgtz`, `beqz`, `bnez`, `bgez`, `bltz`, `blez`, `bgtz`, `bgt`, `ble`, `bgtu`, `bleu`, `j`, one-operand `jal` and `jalr`, `jr`, `ret`, `li`, `la`, `call`, `tail`.
 - `li` accepts -2^31..2^32-1 and wraps to 32 bits, so `li a0, -1` and `li a0, 0xFFFFFFFF` assemble identically. It requires a numeric immediate; a label there is an error that points to `la`. `la`, `call` and `tail` are pc-relative (`auipc` plus `addi` or `jalr`) and need a label; the low half is computed against the `auipc` address so a negative low half is compensated in the high part.
 - Tests are in `tests/test_pseudo.py`, including running `li` values on the CPU and a call/ret round trip.
+
+## 2026-12-09 (assembler: directives)
+- Added `.text`, `.data`, `.byte`, `.half`, `.word`, `.ascii`, `.asciz`/`.string`, `.space`/`.zero` and `.align`; `.globl`/`.global` are accepted and ignored. Instructions are only valid in `.text` and data directives only in `.data`; `.align` up to 2 is a no-op in `.text` since instructions are already word aligned.
+- Layout: text is loaded at `base`, and the data section follows it, rounded up to 4 bytes or to the largest `.align` used in the data section. Pass one records labels as (section, offset) and resolves them once the text size is known, so `la` and `.word label` can reference data and text labels in either direction.
+- `Program` gained `data_base` and `data`. `text_bytes()` returns just the instructions; `to_bytes()` returns text, zero padding up to `data_base`, then data, so it can be loaded as one image. `.align n` means 2**n bytes, as in GNU as for RISC-V.
+- Integer directives range-check against both the signed and unsigned limits of their width (for example `.byte` accepts -128..255) and store two's complement little-endian. Errors carry source line numbers.
+- Tests are in `tests/test_directives.py`, including a program that loads signed and unsigned values from its own data section on the CPU.

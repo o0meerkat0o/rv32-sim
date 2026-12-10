@@ -18,8 +18,14 @@ Pseudo-instructions (``li``, ``mv``, ``j``, ``ret``, ``la``, ``call`` ...) are
 expanded to base instructions before addresses are assigned. Their size
 depends only on the statement, never on label values, so pass one stays
 simple: ``li`` takes one word for values in the 12-bit range and two otherwise,
-``la``, ``call`` and ``tail`` always take two. Data directives are not handled
-yet.
+``la``, ``call`` and ``tail`` always take two.
+
+Sections: ``.text`` (the default) holds instructions and is loaded at ``base``.
+``.data`` holds ``.byte``, ``.half``, ``.word``, ``.ascii``, ``.asciz`` /
+``.string``, ``.space`` / ``.zero`` and ``.align`` (a power-of-two exponent).
+The data section is placed right after the text, rounded up to 4 bytes (or to
+the largest ``.align`` used in it), so ``la`` can reach data labels. ``.globl``
+and ``.global`` are accepted and ignored.
 """
 
 from __future__ import annotations
@@ -36,6 +42,7 @@ from rv32.asm_parse import (
     Register,
     Reloc,
     Statement,
+    StringLiteral,
     Symbol,
     parse_source,
 )
@@ -65,10 +72,20 @@ class Program:
     base: int = 0
     words: List[int] = field(default_factory=list)
     symbols: Dict[str, int] = field(default_factory=dict)
+    data_base: int = 0
+    data: bytes = b""
+
+    def text_bytes(self) -> bytes:
+        """The instruction words as little-endian bytes."""
+        return struct.pack(f"<{len(self.words)}I", *self.words)
 
     def to_bytes(self) -> bytes:
-        """The program image as little-endian bytes."""
-        return struct.pack(f"<{len(self.words)}I", *self.words)
+        """The whole image from ``base``: text, zero padding, then data."""
+        image = self.text_bytes()
+        if not self.data:
+            return image
+        gap = self.data_base - self.base - len(image)
+        return image + bytes(gap) + self.data
 
 
 # --- pseudo-instruction expansion -----------------------------------------
@@ -371,9 +388,74 @@ def _encode(stmt: Statement, pc: int, symbols: Dict[str, int]) -> int:
             return EBREAK
     except ValueError as exc:
         raise ctx.error(str(exc)) from None
-    if op.startswith("."):
-        raise ctx.error(f"directive {op} is not supported yet")
     raise ctx.error(f"unknown instruction {op!r}")
+
+
+# --- data directives --------------------------------------------------------
+
+_INT_DIRECTIVES = {".byte": (1, -(1 << 7), (1 << 8) - 1),
+                   ".half": (2, -(1 << 15), (1 << 16) - 1),
+                   ".word": (4, -(1 << 31), (1 << 32) - 1)}
+_STRING_DIRECTIVES = {".ascii": False, ".asciz": True, ".string": True}
+_IGNORED_DIRECTIVES = {".globl", ".global"}
+_DATA_DIRECTIVES = (set(_INT_DIRECTIVES) | set(_STRING_DIRECTIVES)
+                    | {".space", ".zero", ".align"})
+
+
+def _directive_size(stmt: Statement, offset: int) -> int:
+    """Bytes a data directive occupies when it starts at section ``offset``."""
+    op, ops = stmt.op, stmt.operands
+    if op in _INT_DIRECTIVES:
+        if not ops:
+            raise AsmError(stmt.line, f"{op} needs at least one value")
+        return _INT_DIRECTIVES[op][0] * len(ops)
+    if op in _STRING_DIRECTIVES:
+        if not ops:
+            raise AsmError(stmt.line, f"{op} needs a string")
+        total = 0
+        for item in ops:
+            if not isinstance(item, StringLiteral):
+                raise AsmError(stmt.line, f"{op} expects string literals, got {item}")
+            total += len(item.value) + (1 if _STRING_DIRECTIVES[op] else 0)
+        return total
+    if op in (".space", ".zero"):
+        count = _directive_count(stmt)
+        return count
+    # .align
+    alignment = 1 << _directive_count(stmt, limit=12)
+    return -offset % alignment
+
+
+def _directive_count(stmt: Statement, limit: int = 1 << 24) -> int:
+    ops = stmt.operands
+    if len(ops) != 1 or not isinstance(ops[0], Immediate):
+        raise AsmError(stmt.line, f"{stmt.op} takes one numeric operand")
+    if not 0 <= ops[0].value <= limit:
+        raise AsmError(stmt.line, f"{stmt.op} operand {ops[0].value} out of range [0, {limit}]")
+    return ops[0].value
+
+
+def _emit_directive(stmt: Statement, offset: int, symbols: Dict[str, int]) -> bytes:
+    """Bytes produced by a data directive (labels are already resolved)."""
+    op = stmt.op
+    ctx = _Context(stmt, 0, symbols)
+    if op in _INT_DIRECTIVES:
+        width, lo, hi = _INT_DIRECTIVES[op]
+        out = bytearray()
+        for item in stmt.operands:
+            value = ctx.value(item)
+            if not lo <= value <= hi:
+                raise ctx.error(f"{op} value {value} out of range [{lo}, {hi}]")
+            out += (value & ((1 << (8 * width)) - 1)).to_bytes(width, "little")
+        return bytes(out)
+    if op in _STRING_DIRECTIVES:
+        tail = b"\0" if _STRING_DIRECTIVES[op] else b""
+        return b"".join(item.value + tail for item in stmt.operands)
+    return bytes(_directive_size(stmt, offset))  # .space, .zero, .align
+
+
+def _align_up(value: int, alignment: int) -> int:
+    return -(-value // alignment) * alignment
 
 
 def assemble_statements(statements: List[Statement], base: int = 0) -> Program:
@@ -381,27 +463,64 @@ def assemble_statements(statements: List[Statement], base: int = 0) -> Program:
     if base < 0 or base > MASK32 or base % 4:
         raise ValueError(f"base address {base:#x} must be 4-byte aligned and 32-bit")
 
-    # Pass one: address assignment.
-    symbols: Dict[str, int] = {}
-    placed: List[tuple] = []
-    addr = base
+    # Pass one: assign section offsets. Labels are recorded as
+    # (section, offset) because the data base is only known once the text
+    # size is.
+    section = "text"
+    text_size = 0
+    data_size = 0
+    data_align = 4
+    pending: Dict[str, tuple] = {}
+    text_items: List[tuple] = []   # (statement, text offset)
+    data_items: List[tuple] = []   # (statement, data offset)
     for original in statements:
-        expanded = _expand(original) if original.op is not None else [original]
         stmt = original
         for label in stmt.labels:
-            if label in symbols:
+            if label in pending:
                 raise AsmError(stmt.line, f"duplicate label {label!r}")
-            symbols[label] = addr
-        if stmt.op is not None:
-            for piece in expanded:
-                placed.append((piece, addr))
-                addr += 4
-            if addr > MASK32 + 1:
-                raise AsmError(stmt.line, "program does not fit in 32-bit address space")
+            pending[label] = (section, text_size if section == "text" else data_size)
+        op = stmt.op
+        if op is None or op in _IGNORED_DIRECTIVES:
+            continue
+        if op in (".text", ".data"):
+            if stmt.operands:
+                raise AsmError(stmt.line, f"{op} takes no operands")
+            section = op[1:]
+            continue
+        if op in _DATA_DIRECTIVES:
+            if section != "data":
+                if op == ".align" and _directive_count(stmt, limit=2) <= 2:
+                    continue  # instructions are already 4-byte aligned
+                raise AsmError(stmt.line, f"{op} is only allowed in the .data section")
+            if op == ".align":
+                data_align = max(data_align, 1 << _directive_count(stmt, limit=12))
+            size = _directive_size(stmt, data_size)
+            data_items.append((stmt, data_size))
+            data_size += size
+            continue
+        if op.startswith("."):
+            raise AsmError(stmt.line, f"unknown directive {op}")
+        if section != "text":
+            raise AsmError(stmt.line, "instructions are only allowed in the .text section")
+        for piece in _expand(stmt):
+            text_items.append((piece, base + text_size))
+            text_size += 4
+        if base + text_size > MASK32 + 1:
+            raise AsmError(stmt.line, "program does not fit in 32-bit address space")
 
-    # Pass two: encode.
-    words = [_encode(stmt, pc, symbols) for stmt, pc in placed]
-    return Program(base=base, words=words, symbols=symbols)
+    data_base = _align_up(base + text_size, data_align)
+    if data_base + data_size > MASK32 + 1:
+        raise AsmError(statements[-1].line, "program does not fit in 32-bit address space")
+    symbols = {
+        name: (base + offset if sec == "text" else data_base + offset)
+        for name, (sec, offset) in pending.items()
+    }
+
+    # Pass two: encode instructions and emit data.
+    words = [_encode(stmt, pc, symbols) for stmt, pc in text_items]
+    data = b"".join(_emit_directive(stmt, offset, symbols) for stmt, offset in data_items)
+    return Program(base=base, words=words, symbols=symbols,
+                   data_base=data_base, data=data)
 
 
 def assemble(source: str, base: int = 0) -> Program:

@@ -24,7 +24,7 @@ Work proceeds in small steps. Each step leaves the test suite passing.
 - [x] Tokenizer and parser
 - [x] Labels and two-pass resolution
 - [x] Pseudo-instructions (li, mv, j, ret, nop, ...)
-- [ ] Directives (.text, .data, .word, .byte, .asciz)
+- [x] Directives (.text, .data, .word, .byte, .asciz)
 - [ ] Command-line interface: assemble, run, trace
 
 ## Stage 5: Verification
