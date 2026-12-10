@@ -25,7 +25,7 @@ Work proceeds in small steps. Each step leaves the test suite passing.
 - [x] Labels and two-pass resolution
 - [x] Pseudo-instructions (li, mv, j, ret, nop, ...)
 - [x] Directives (.text, .data, .word, .byte, .asciz)
-- [ ] Command-line interface: assemble, run, trace
+- [x] Command-line interface: assemble, run, trace
 
 ## Stage 5: Verification
 - [ ] Run official riscv-tests rv32ui programs

@@ -14,6 +14,16 @@ Early development. See [ROADMAP.md](ROADMAP.md) for what is done and what is nex
 - `tests/` pytest test suite
 - `docs/` design notes and the dev log
 
+## Usage
+
+```
+python -m rv32 assemble prog.s [-o prog.bin] [--base ADDR] [--listing]
+python -m rv32 run prog.s [--max-steps N] [--memory BYTES] [--regs]
+python -m rv32 trace prog.s
+```
+
+`run` loads the program at `--base` (default 0), sets pc to it and sp to the top of memory, and exits with the program's `ECALL` exit code (a0 & 0xFF). `trace` does the same and prints each executed instruction with the registers it changed. Use `-` as the file name to read from stdin.
+
 ## Running the tests
 
 ```

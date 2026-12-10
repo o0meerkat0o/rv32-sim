@@ -1,0 +1,166 @@
+"""Command-line interface: ``assemble``, ``run`` and ``trace`` subcommands."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from typing import List, Optional, Sequence, TextIO
+
+from .asm_parse import AsmError
+from .assembler import Program, assemble
+from .cpu import (
+    CPU,
+    Halted,
+    IllegalInstruction,
+    InstructionAddressMisaligned,
+    MisalignedAccess,
+    UnsupportedSyscall,
+)
+from .disasm import disassemble, reg_name
+from .memory import Memory, MemoryError_
+
+DEFAULT_MEMORY = 1 << 20
+EXIT_TIMEOUT = 124
+
+_RUNTIME_ERRORS = (
+    IllegalInstruction,
+    MisalignedAccess,
+    InstructionAddressMisaligned,
+    UnsupportedSyscall,
+    MemoryError_,
+)
+
+
+def _int(text: str) -> int:
+    return int(text, 0)
+
+
+def _read_source(path: str) -> str:
+    if path == "-":
+        return sys.stdin.read()
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+
+def _load(program: Program, memory_size: int) -> CPU:
+    """Build a CPU with the program loaded at its base address.
+
+    pc starts at the program base and sp (x2) at the top of memory.
+    """
+    memory = Memory(memory_size)
+    memory.load_bytes(program.base, program.to_bytes())
+    cpu = CPU(memory, pc=program.base)
+    cpu.regs.write(2, memory_size)
+    return cpu
+
+
+def listing(program: Program) -> List[str]:
+    """One line per instruction: address, word, disassembly."""
+    lines = []
+    for n, word in enumerate(program.words):
+        pc = program.base + 4 * n
+        lines.append(f"{pc:08x}: {word:08x}  {disassemble(word, pc)}")
+    return lines
+
+
+def _changes(before: List[int], cpu: CPU) -> str:
+    parts = []
+    for i in range(1, 32):
+        now = cpu.regs.regs[i]
+        if now != before[i]:
+            parts.append(f"{reg_name(i)}={now:#010x}")
+    return " ".join(parts)
+
+
+def _execute(cpu: CPU, max_steps: Optional[int], trace: Optional[TextIO]) -> int:
+    """Run to halt or the step limit; return instructions executed."""
+    count = 0
+    while not cpu.halted and (max_steps is None or count < max_steps):
+        pc = cpu.pc
+        before = list(cpu.regs.regs)
+        word = cpu.memory.load(pc, 4)
+        cpu.step()
+        count += 1
+        if trace is not None:
+            line = f"{pc:08x}: {word:08x}  {disassemble(word, pc)}"
+            changed = _changes(before, cpu)
+            if changed:
+                line += f"  ; {changed}"
+            print(line, file=trace)
+    return count
+
+
+def _cmd_assemble(args: argparse.Namespace) -> int:
+    program = assemble(_read_source(args.source), base=args.base)
+    if args.output:
+        with open(args.output, "wb") as handle:
+            handle.write(program.to_bytes())
+    if args.listing or not args.output:
+        for line in listing(program):
+            print(line)
+    return 0
+
+
+def _cmd_run(args: argparse.Namespace, trace: bool = False) -> int:
+    program = assemble(_read_source(args.source), base=args.base)
+    cpu = _load(program, args.memory)
+    count = _execute(cpu, args.max_steps, sys.stdout if trace else None)
+    if not cpu.halted:
+        print(f"step limit reached after {count} instructions", file=sys.stderr)
+        return EXIT_TIMEOUT
+    if args.regs:
+        print(cpu.regs.dump())
+    if cpu.exit_code is None:
+        print(f"ebreak at {cpu.pc:#010x} after {count} instructions", file=sys.stderr)
+        return 0
+    return cpu.exit_code & 0xFF
+
+
+def _cmd_trace(args: argparse.Namespace) -> int:
+    return _cmd_run(args, trace=True)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="rv32", description="RV32I assembler and simulator")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    asm = sub.add_parser("assemble", help="assemble a source file")
+    asm.add_argument("source", help="assembly file, or - for stdin")
+    asm.add_argument("-o", "--output", help="write the binary image here")
+    asm.add_argument("--base", type=_int, default=0, help="load address (default 0)")
+    asm.add_argument("--listing", action="store_true", help="print a listing even with -o")
+    asm.set_defaults(func=_cmd_assemble)
+
+    for name, func, text in (
+        ("run", _cmd_run, "assemble and run a program"),
+        ("trace", _cmd_trace, "run a program, printing each instruction"),
+    ):
+        p = sub.add_parser(name, help=text)
+        p.add_argument("source", help="assembly file, or - for stdin")
+        p.add_argument("--base", type=_int, default=0, help="load address (default 0)")
+        p.add_argument("--max-steps", type=_int, default=1_000_000,
+                       help="instruction limit (default 1000000)")
+        p.add_argument("--memory", type=_int, default=DEFAULT_MEMORY,
+                       help="memory size in bytes (default 1 MiB)")
+        p.add_argument("--regs", action="store_true", help="dump registers after halting")
+        p.set_defaults(func=func)
+    return parser
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return args.func(args)
+    except AsmError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+    except _RUNTIME_ERRORS as exc:
+        print(f"runtime error: {exc}", file=sys.stderr)
+    except Halted:
+        print("runtime error: CPU is halted", file=sys.stderr)
+    except OSError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -54,3 +54,9 @@
 - `Program` gained `data_base` and `data`. `text_bytes()` returns just the instructions; `to_bytes()` returns text, zero padding up to `data_base`, then data, so it can be loaded as one image. `.align n` means 2**n bytes, as in GNU as for RISC-V.
 - Integer directives range-check against both the signed and unsigned limits of their width (for example `.byte` accepts -128..255) and store two's complement little-endian. Errors carry source line numbers.
 - Tests are in `tests/test_directives.py`, including a program that loads signed and unsigned values from its own data section on the CPU.
+
+## 2026-12-10 (command-line interface)
+- Added `rv32/cli.py` and `rv32/__main__.py`, so `python -m rv32 <assemble|run|trace>` works. `assemble` prints a listing (address, word, disassembly) or writes the binary image with `-o`; `run` assembles and executes; `trace` is `run` that prints one line per executed instruction, followed by `; reg=value` for each register that changed (x0 never appears).
+- Program loading: the image from `Program.to_bytes()` goes at `--base`, pc starts there and sp (x2) is set to the top of memory, which is 1 MiB unless `--memory` says otherwise.
+- Exit status: the ECALL exit code masked to a byte; 0 after EBREAK (a note goes to stderr); 124 when `--max-steps` (default 1,000,000) is reached; 1 for assembly errors, runtime faults (illegal instruction, misaligned access, out-of-range memory, unsupported syscall) and I/O errors.
+- Tests are in `tests/test_cli.py`.
