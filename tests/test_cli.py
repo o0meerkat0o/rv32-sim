@@ -147,3 +147,17 @@ def test_module_entry_point(src):
     import subprocess, sys
     result = subprocess.run([sys.executable, "-m", "rv32", "run", src(SUM_PROGRAM)])
     assert result.returncode == 15
+
+
+def test_run_stats_prints_cycles_and_cpi(src, capsys):
+    assert main(["run", src(SUM_PROGRAM), "--stats"]) == 15
+    out = capsys.readouterr().out
+    assert "instructions: 20" in out
+    assert "cycles: 24" in out
+    assert "cpi: 1.200" in out
+    assert "  branch: 5" in out
+
+
+def test_run_without_stats_prints_nothing_extra(src, capsys):
+    main(["run", src(SUM_PROGRAM)])
+    assert "cycles" not in capsys.readouterr().out

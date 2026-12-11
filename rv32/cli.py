@@ -18,6 +18,7 @@ from .cpu import (
 )
 from .disasm import disassemble, reg_name
 from .memory import Memory, MemoryError_
+from .timing import CycleModel, InstrClass, Stats
 
 DEFAULT_MEMORY = 1 << 20
 EXIT_TIMEOUT = 124
@@ -90,6 +91,19 @@ def _execute(cpu: CPU, max_steps: Optional[int], trace: Optional[TextIO]) -> int
     return count
 
 
+def format_stats(stats: Stats) -> List[str]:
+    """Render cycle statistics as text lines."""
+    lines = [
+        f"instructions: {stats.instructions}",
+        f"cycles: {stats.cycles}",
+        f"cpi: {stats.cpi:.3f}",
+    ]
+    for kind in InstrClass:
+        if stats.by_class[kind]:
+            lines.append(f"  {kind.value}: {stats.by_class[kind]}")
+    return lines
+
+
 def _cmd_assemble(args: argparse.Namespace) -> int:
     program = assemble(_read_source(args.source), base=args.base)
     if args.output:
@@ -104,12 +118,17 @@ def _cmd_assemble(args: argparse.Namespace) -> int:
 def _cmd_run(args: argparse.Namespace, trace: bool = False) -> int:
     program = assemble(_read_source(args.source), base=args.base)
     cpu = _load(program, args.memory)
+    if args.stats:
+        cpu.cycle_model = CycleModel()
     count = _execute(cpu, args.max_steps, sys.stdout if trace else None)
     if not cpu.halted:
         print(f"step limit reached after {count} instructions", file=sys.stderr)
         return EXIT_TIMEOUT
     if args.regs:
         print(cpu.regs.dump())
+    if args.stats:
+        for line in format_stats(cpu.stats):
+            print(line)
     if cpu.exit_code is None:
         print(f"ebreak at {cpu.pc:#010x} after {count} instructions", file=sys.stderr)
         return 0
@@ -143,6 +162,8 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--memory", type=_int, default=DEFAULT_MEMORY,
                        help="memory size in bytes (default 1 MiB)")
         p.add_argument("--regs", action="store_true", help="dump registers after halting")
+        p.add_argument("--stats", action="store_true",
+                       help="print instruction and cycle counts (default timing model)")
         p.set_defaults(func=func)
     return parser
 

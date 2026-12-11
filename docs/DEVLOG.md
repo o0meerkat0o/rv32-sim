@@ -68,3 +68,9 @@
 ## 2026-12-10 (example programs)
 - Added `examples/fibonacci.s` (fills a 16-entry table), `examples/bubble_sort.s` (signed in-place sort using `call`/`ret`) and `examples/strings.s` (`strlen`, `strcmp`, in-place `reverse`). Each exits with status 0 and leaves results in its data section, so they can be run with `python -m rv32 run` and inspected in tests.
 - `tests/test_examples.py` runs each program on the CPU and checks memory through the symbol table. The sort test includes INT_MIN, INT_MAX and duplicates to exercise signed comparison; the sort and string routines are also re-run with substituted data for empty, single-element and already-sorted inputs, equal and prefix strings, and a byte above 0x7F to confirm `lbu` zero-extends in `strcmp`.
+
+## 2026-12-11 (single-cycle timing model)
+- Added `rv32/timing.py`: `InstrClass` (alu, upper, load, store, branch, jump, system), `CycleModel` (cycles per class plus a taken-branch penalty) and `Stats` (instruction and cycle totals, per-class counts, CPI). The CPU now records one entry per successfully retired instruction; instructions that fault are not counted, and the halting ECALL/EBREAK counts as a system instruction.
+- `CPU` takes an optional `cycle_model`. The default, `UNIT_MODEL`, charges one cycle for everything, so existing behaviour and CPI 1.0 are unchanged. `CycleModel()` models a two-cycle load and a one-cycle penalty for any taken branch, including a branch whose target is the next instruction.
+- `python -m rv32 run --stats` (and `trace --stats`) prints instruction count, cycles, CPI and a per-class breakdown using `CycleModel()`.
+- This is the baseline the pipeline stages will be compared against. Tests are in `tests/test_timing.py` and `tests/test_cli.py`.

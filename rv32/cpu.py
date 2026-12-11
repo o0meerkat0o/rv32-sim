@@ -5,6 +5,7 @@ from __future__ import annotations
 from rv32.decode import MASK32, extract_fields, imm_b, imm_i, imm_j, imm_s, imm_u
 from rv32.memory import Memory
 from rv32.regfile import RegisterFile
+from rv32.timing import UNIT_MODEL, CycleModel, Stats, classify
 
 
 class IllegalInstruction(Exception):
@@ -114,7 +115,14 @@ def _alu(funct3: int, funct7: int, a: int, b: int, *, immediate: bool) -> int | 
 class CPU:
     """Architectural state plus a `step` that executes one instruction."""
 
-    def __init__(self, memory: Memory | None = None, pc: int = 0) -> None:
+    def __init__(
+        self,
+        memory: Memory | None = None,
+        pc: int = 0,
+        cycle_model: CycleModel | None = None,
+    ) -> None:
+        self.cycle_model = cycle_model if cycle_model is not None else UNIT_MODEL
+        self.stats = Stats()
         self.memory = memory if memory is not None else Memory()
         self.regs = RegisterFile()
         self.pc = pc
@@ -145,6 +153,7 @@ class CPU:
         f = extract_fields(word)
         next_pc = (self.pc + 4) & MASK32
         op = f.opcode
+        branch_taken = False
 
         if op == 0x33:  # register-register
             result = _alu(
@@ -191,6 +200,7 @@ class CPU:
             if taken is None:
                 raise IllegalInstruction(word, self.pc)
             if taken:
+                branch_taken = True
                 next_pc = self._jump_target(self.pc + imm_b(word))
         elif op == 0x6F:  # JAL
             target = self._jump_target(self.pc + imm_j(word))
@@ -214,11 +224,18 @@ class CPU:
             else:
                 raise IllegalInstruction(word, self.pc)
             self.halted = True
+            self._retire(op, False)
             return
         else:
             raise IllegalInstruction(word, self.pc)
 
         self.pc = next_pc
+        self._retire(op, branch_taken)
+
+    def _retire(self, opcode: int, branch_taken: bool) -> None:
+        """Account one successfully executed instruction; faults are never counted."""
+        kind = classify(opcode)
+        self.stats.record(kind, self.cycle_model.cycles_for(kind, branch_taken))
 
     def run(self, max_steps: int | None = None) -> int:
         """Step until the CPU halts or `max_steps` instructions have run.
