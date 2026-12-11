@@ -64,3 +64,7 @@
 ## 2026-12-10 (continuous integration)
 - Added `.github/workflows/ci.yml`: install pytest and run the suite on every push to main and on pull requests, across Python 3.9 (the minimum in `pyproject.toml`), 3.12 and 3.13. Testing the oldest supported version matters because newer-only syntax could otherwise slip in unnoticed.
 - The riscv-tests and differential-testing items stay open; they need a toolchain or external binaries that are not available in CI yet.
+
+## 2026-12-10 (example programs)
+- Added `examples/fibonacci.s` (fills a 16-entry table), `examples/bubble_sort.s` (signed in-place sort using `call`/`ret`) and `examples/strings.s` (`strlen`, `strcmp`, in-place `reverse`). Each exits with status 0 and leaves results in its data section, so they can be run with `python -m rv32 run` and inspected in tests.
+- `tests/test_examples.py` runs each program on the CPU and checks memory through the symbol table. The sort test includes INT_MIN, INT_MAX and duplicates to exercise signed comparison; the sort and string routines are also re-run with substituted data for empty, single-element and already-sorted inputs, equal and prefix strings, and a byte above 0x7F to confirm `lbu` zero-extends in `strcmp`.

@@ -41,5 +41,5 @@ Work proceeds in small steps. Each step leaves the test suite passing.
 
 ## Stage 7: Polish
 - [ ] Architecture write-up in docs/
-- [ ] Example programs (fibonacci, sorting, string routines)
+- [x] Example programs (fibonacci, sorting, string routines)
 - [ ] Packaging and a tagged release
