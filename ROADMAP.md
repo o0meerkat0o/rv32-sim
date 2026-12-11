@@ -34,8 +34,8 @@ Work proceeds in small steps. Each step leaves the test suite passing.
 
 ## Stage 6: Microarchitecture
 - [x] Single-cycle model with cycle counts
-- [ ] 5-stage pipeline (IF, ID, EX, MEM, WB)
-- [ ] Data hazards: forwarding and load-use stalls
+- [x] 5-stage pipeline (IF, ID, EX, MEM, WB)
+- [x] Data hazards: forwarding and load-use stalls
 - [ ] Control hazards: flush, simple branch prediction
 - [ ] Pipeline diagram output and CPI statistics
 
