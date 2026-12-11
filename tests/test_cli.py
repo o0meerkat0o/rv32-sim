@@ -161,3 +161,55 @@ def test_run_stats_prints_cycles_and_cpi(src, capsys):
 def test_run_without_stats_prints_nothing_extra(src, capsys):
     main(["run", src(SUM_PROGRAM)])
     assert "cycles" not in capsys.readouterr().out
+
+
+LOAD_USE_PROGRAM = """\
+  li t1, 200
+  sw t1, 0(t1)
+  lw t0, 0(t1)
+  add a0, t0, t0
+  li a7, 93
+  ecall
+"""
+
+
+def test_pipeline_reports_totals_and_exit_code(src, capsys):
+    status = main(["pipeline", src(LOAD_USE_PROGRAM)])
+    out = capsys.readouterr().out
+    assert status == 400 & 0xFF  # a0 = 200 + 200, masked to a byte
+    assert "instructions: 6" in out
+    assert "data stall cycles: 1" in out
+    assert "control bubble cycles: 0" in out
+    assert "\ncycles: 11\n" in out  # 6 + 4 fill cycles + 1 load-use stall
+
+
+def test_pipeline_no_forwarding_is_slower(src, capsys):
+    path = src(LOAD_USE_PROGRAM)
+    main(["pipeline", path])
+    fast = capsys.readouterr().out
+    main(["pipeline", path, "--no-forwarding"])
+    slow = capsys.readouterr().out
+
+    def cycles(text):
+        return int(next(l for l in text.splitlines() if l.startswith("cycles:")).split()[1])
+
+    assert cycles(slow) > cycles(fast)
+
+
+def test_pipeline_diagram_respects_limit(src, capsys):
+    main(["pipeline", src(LOAD_USE_PROGRAM), "--diagram", "--diagram-limit", "2"])
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith("cycle")
+    assert lines[1].startswith("00000000") and lines[2].startswith("00000004")
+    assert not lines[3].startswith("0000000")
+    assert " F" in lines[1]
+
+
+def test_pipeline_step_limit(src, capsys):
+    assert main(["pipeline", src("loop: j loop\n"), "--max-steps", "10"]) == EXIT_TIMEOUT
+    assert "step limit" in capsys.readouterr().err
+
+
+def test_pipeline_runtime_error(src, capsys):
+    assert main(["pipeline", src("lw a0, 1(zero)\n")]) == 1
+    assert "misaligned" in capsys.readouterr().err

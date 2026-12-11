@@ -1,4 +1,4 @@
-"""Command-line interface: ``assemble``, ``run`` and ``trace`` subcommands."""
+"""Command-line interface: ``assemble``, ``run``, ``trace`` and ``pipeline`` subcommands."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from .cpu import (
 )
 from .disasm import disassemble, reg_name
 from .memory import Memory, MemoryError_
+from .pipeline import PipelineConfig, PipelineResult, render_diagram, simulate
 from .timing import CycleModel, InstrClass, Stats
 
 DEFAULT_MEMORY = 1 << 20
@@ -135,6 +136,35 @@ def _cmd_run(args: argparse.Namespace, trace: bool = False) -> int:
     return cpu.exit_code & 0xFF
 
 
+def format_pipeline(result: PipelineResult) -> List[str]:
+    """Render pipeline totals as text lines."""
+    return [
+        f"instructions: {result.instructions}",
+        f"cycles: {result.cycles}",
+        f"cpi: {result.cpi:.3f}",
+        f"data stall cycles: {result.data_stall_cycles}",
+        f"control bubble cycles: {result.control_bubble_cycles}",
+    ]
+
+
+def _cmd_pipeline(args: argparse.Namespace) -> int:
+    program = assemble(_read_source(args.source), base=args.base)
+    cpu = _load(program, args.memory)
+    config = PipelineConfig(forwarding=not args.no_forwarding)
+    result = simulate(cpu, config, max_steps=args.max_steps)
+    if not cpu.halted:
+        print(f"step limit reached after {result.instructions} instructions", file=sys.stderr)
+        return EXIT_TIMEOUT
+    if args.diagram:
+        for line in render_diagram(result, disasm=disassemble, limit=args.diagram_limit):
+            print(line)
+    for line in format_pipeline(result):
+        print(line)
+    if cpu.exit_code is None:
+        return 0
+    return cpu.exit_code & 0xFF
+
+
 def _cmd_trace(args: argparse.Namespace) -> int:
     return _cmd_run(args, trace=True)
 
@@ -165,6 +195,20 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--stats", action="store_true",
                        help="print instruction and cycle counts (default timing model)")
         p.set_defaults(func=func)
+
+    pipe = sub.add_parser("pipeline", help="run a program on the five-stage pipeline model")
+    pipe.add_argument("source", help="assembly file, or - for stdin")
+    pipe.add_argument("--base", type=_int, default=0, help="load address (default 0)")
+    pipe.add_argument("--max-steps", type=_int, default=1_000_000,
+                      help="instruction limit (default 1000000)")
+    pipe.add_argument("--memory", type=_int, default=DEFAULT_MEMORY,
+                      help="memory size in bytes (default 1 MiB)")
+    pipe.add_argument("--no-forwarding", action="store_true",
+                      help="disable bypassing; consumers wait for write-back")
+    pipe.add_argument("--diagram", action="store_true", help="print a pipeline diagram")
+    pipe.add_argument("--diagram-limit", type=int, default=40, metavar="N",
+                      help="diagram rows to print (default 40)")
+    pipe.set_defaults(func=_cmd_pipeline)
     return parser
 
 
