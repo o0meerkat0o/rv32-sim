@@ -60,3 +60,7 @@
 - Program loading: the image from `Program.to_bytes()` goes at `--base`, pc starts there and sp (x2) is set to the top of memory, which is 1 MiB unless `--memory` says otherwise.
 - Exit status: the ECALL exit code masked to a byte; 0 after EBREAK (a note goes to stderr); 124 when `--max-steps` (default 1,000,000) is reached; 1 for assembly errors, runtime faults (illegal instruction, misaligned access, out-of-range memory, unsupported syscall) and I/O errors.
 - Tests are in `tests/test_cli.py`.
+
+## 2026-12-10 (continuous integration)
+- Added `.github/workflows/ci.yml`: install pytest and run the suite on every push to main and on pull requests, across Python 3.9 (the minimum in `pyproject.toml`), 3.12 and 3.13. Testing the oldest supported version matters because newer-only syntax could otherwise slip in unnoticed.
+- The riscv-tests and differential-testing items stay open; they need a toolchain or external binaries that are not available in CI yet.

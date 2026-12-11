@@ -29,7 +29,7 @@ Work proceeds in small steps. Each step leaves the test suite passing.
 
 ## Stage 5: Verification
 - [ ] Run official riscv-tests rv32ui programs
-- [ ] GitHub Actions CI
+- [x] GitHub Actions CI
 - [ ] Differential tests against a reference where available
 
 ## Stage 6: Microarchitecture

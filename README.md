@@ -26,6 +26,8 @@ python -m rv32 trace prog.s
 
 ## Running the tests
 
+Tests also run on every push through GitHub Actions (`.github/workflows/ci.yml`) on Python 3.9, 3.12 and 3.13.
+
 ```
 python -m pytest
 ```
