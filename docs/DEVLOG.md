@@ -84,3 +84,9 @@
 ## 2026-12-11 (pipeline command)
 - Added `python -m rv32 pipeline <file>`: assembles, runs the program on the pipeline model and prints instructions, cycles, CPI, data stall cycles and control bubble cycles. `--no-forwarding` turns bypassing off, `--diagram` prints the stage diagram (first 40 rows, changed with `--diagram-limit`), and `--max-steps`, `--memory` and `--base` match `run`. The exit status follows the program's exit code, as in `run`.
 - Tests are in `tests/test_cli.py`: totals for a load-use program, slower cycle count without forwarding, diagram row limit, the step limit and runtime errors.
+
+## 2026-12-12 (branch prediction)
+- `PipelineConfig` gained `predictor` (`not-taken`, `btfn`, `bimodal`) and `bimodal_entries`. `not-taken` is the default and reproduces the earlier numbers exactly. `btfn` predicts backward branches taken and forward ones not taken; the target is known in ID, so a correct taken prediction costs one bubble. `bimodal` keeps 2-bit saturating counters indexed by `pc >> 2` (initially weakly not taken) and assumes an ideal branch target buffer, so a correct taken prediction is free. A wrong prediction, in either direction, resolves in EX and costs two bubbles. Jumps are unchanged and still cost two.
+- A branch whose target is the next instruction is treated as not taken, since it is indistinguishable from fall-through in the trace.
+- `PipelineResult` now carries `branches` and `mispredictions`, and `python -m rv32 pipeline` prints both and accepts `--predictor`.
+- Tests are in `tests/test_pipeline.py` and `tests/test_cli.py`: hand-counted bubble totals for loops under each predictor, counter hysteresis across a nested loop, a branch stalled on a load, validation of the options, and unchanged architectural results.

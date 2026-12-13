@@ -18,7 +18,7 @@ from .cpu import (
 )
 from .disasm import disassemble, reg_name
 from .memory import Memory, MemoryError_
-from .pipeline import PipelineConfig, PipelineResult, render_diagram, simulate
+from .pipeline import PREDICTORS, PipelineConfig, PipelineResult, render_diagram, simulate
 from .timing import CycleModel, InstrClass, Stats
 
 DEFAULT_MEMORY = 1 << 20
@@ -144,13 +144,15 @@ def format_pipeline(result: PipelineResult) -> List[str]:
         f"cpi: {result.cpi:.3f}",
         f"data stall cycles: {result.data_stall_cycles}",
         f"control bubble cycles: {result.control_bubble_cycles}",
+        f"branches: {result.branches}",
+        f"mispredictions: {result.mispredictions}",
     ]
 
 
 def _cmd_pipeline(args: argparse.Namespace) -> int:
     program = assemble(_read_source(args.source), base=args.base)
     cpu = _load(program, args.memory)
-    config = PipelineConfig(forwarding=not args.no_forwarding)
+    config = PipelineConfig(forwarding=not args.no_forwarding, predictor=args.predictor)
     result = simulate(cpu, config, max_steps=args.max_steps)
     if not cpu.halted:
         print(f"step limit reached after {result.instructions} instructions", file=sys.stderr)
@@ -205,6 +207,8 @@ def build_parser() -> argparse.ArgumentParser:
                       help="memory size in bytes (default 1 MiB)")
     pipe.add_argument("--no-forwarding", action="store_true",
                       help="disable bypassing; consumers wait for write-back")
+    pipe.add_argument("--predictor", choices=PREDICTORS, default="not-taken",
+                      help="branch predictor (default not-taken)")
     pipe.add_argument("--diagram", action="store_true", help="print a pipeline diagram")
     pipe.add_argument("--diagram-limit", type=int, default=40, metavar="N",
                       help="diagram rows to print (default 40)")

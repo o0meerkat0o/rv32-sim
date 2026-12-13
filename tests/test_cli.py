@@ -213,3 +213,34 @@ def test_pipeline_step_limit(src, capsys):
 def test_pipeline_runtime_error(src, capsys):
     assert main(["pipeline", src("lw a0, 1(zero)\n")]) == 1
     assert "misaligned" in capsys.readouterr().err
+
+
+LOOP_PROGRAM = """
+  li t0, 5
+loop:
+  addi t0, t0, -1
+  bnez t0, loop
+  li a7, 93
+  ecall
+"""
+
+
+def test_pipeline_predictor_option(src, capsys):
+    path = src(LOOP_PROGRAM)
+    main(["pipeline", path])
+    default = capsys.readouterr().out
+    assert "branches: 5" in default
+    assert "mispredictions: 4" in default
+    main(["pipeline", path, "--predictor", "btfn"])
+    btfn = capsys.readouterr().out
+    assert "mispredictions: 1" in btfn
+
+    def cycles(text):
+        return int(next(l for l in text.splitlines() if l.startswith("cycles:")).split()[1])
+
+    assert cycles(btfn) < cycles(default)
+
+
+def test_pipeline_rejects_unknown_predictor(src, capsys):
+    with pytest.raises(SystemExit):
+        main(["pipeline", src(LOOP_PROGRAM), "--predictor", "oracle"])

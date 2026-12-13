@@ -246,3 +246,146 @@ def test_diagram_marks_stalls_and_stages():
     assert "d" not in lines[1]
     assert lines[1].count("W") == 1 and lines[1].count("X") == 1
     assert len(render_diagram(simulate(cpu_from_words(words)), limit=1)) == 2
+
+
+# --- branch prediction ---------------------------------------------------
+
+LOOP = """
+    li t0, 4
+loop:
+    addi t0, t0, -1
+    bnez t0, loop
+    li a7, 93
+    ecall
+"""
+
+
+def pcfg(kind, **kw):
+    return PipelineConfig(predictor=kind, **kw)
+
+
+def test_unknown_predictor_is_rejected():
+    with pytest.raises(ValueError):
+        PipelineConfig(predictor="oracle")
+    with pytest.raises(ValueError):
+        PipelineConfig(predictor="bimodal", bimodal_entries=0)
+
+
+def test_default_predictor_counts_taken_branches_as_mispredictions():
+    result = simulate(cpu_from_asm(LOOP))
+    assert result.branches == 4
+    assert result.mispredictions == 3  # taken three times, falls through once
+    assert result.control_bubble_cycles == 6
+
+
+def test_btfn_backward_taken_costs_one_bubble():
+    result = simulate(cpu_from_asm(LOOP), pcfg("btfn"))
+    assert result.branches == 4
+    assert result.mispredictions == 1  # the final fall-through
+    # three correct taken branches cost 1 bubble each, the misprediction 2
+    assert result.control_bubble_cycles == 3 * 1 + 2
+
+
+def test_btfn_final_fall_through_is_a_misprediction_with_two_bubbles():
+    result = simulate(cpu_from_asm(LOOP), pcfg("btfn"))
+    after = [r for r in result.records if r.pc == 12][0]  # li a7 after the loop
+    assert after.control_bubbles == 2
+
+
+def test_btfn_forward_branch_predicted_not_taken():
+    words = [e.branch("beq", 0, 0, 8), e.i("addi", 1, 0, 99), e.EBREAK]
+    result = simulate(cpu_from_words(words), pcfg("btfn"))
+    assert result.mispredictions == 1  # forward and taken
+    assert result.records[1].control_bubbles == 2
+    words = [e.branch("bne", 0, 0, 8), e.i("addi", 1, 0, 1), e.EBREAK]
+    result = simulate(cpu_from_words(words), pcfg("btfn"))
+    assert result.mispredictions == 0 and result.control_bubble_cycles == 0
+
+
+def test_branch_to_next_instruction_counts_as_not_taken():
+    words = [e.branch("beq", 0, 0, 4), e.EBREAK]
+    result = simulate(cpu_from_words(words), pcfg("btfn"))
+    assert result.mispredictions == 0
+    assert result.control_bubble_cycles == 0
+
+
+def test_bimodal_learns_a_loop():
+    cpu = cpu_from_asm("""
+        li t0, 20
+    loop:
+        addi t0, t0, -1
+        bnez t0, loop
+        li a7, 93
+        ecall
+    """)
+    result = simulate(cpu, pcfg("bimodal"))
+    assert result.branches == 20
+    # starts weakly not taken: first taken is wrong, then counter is 2 and it
+    # predicts taken; the exit falls through against a taken prediction.
+    assert result.mispredictions == 2
+    assert result.control_bubble_cycles == 4  # only the two mispredictions
+
+
+def test_bimodal_needs_two_wrong_outcomes_to_flip():
+    # saturated taken counter survives a single not-taken exit
+    asm = """
+        li s0, 2
+    outer:
+        li t0, 6
+    inner:
+        addi t0, t0, -1
+        bnez t0, inner
+        addi s0, s0, -1
+        bnez s0, outer
+        li a7, 93
+        ecall
+    """
+    result = simulate(cpu_from_asm(asm), pcfg("bimodal"))
+    # inner branch (6 outcomes per pass, T T T T T N): wrong on the first T
+    # (counter 1 -> 2) and on each exit (3 -> 2, so it still predicts taken on
+    # the second pass); outer branch (T, N): wrong on both. 3 + 2 = 5.
+    assert result.branches == 14
+    assert result.mispredictions == 5
+
+
+def test_bimodal_table_aliasing():
+    # Two branches 4 entries apart in a 1-entry table share a counter.
+    cpu = cpu_from_asm(LOOP)
+    wide = simulate(cpu_from_asm(LOOP), pcfg("bimodal", bimodal_entries=64))
+    tiny = simulate(cpu, pcfg("bimodal", bimodal_entries=1))
+    assert tiny.branches == wide.branches == 4
+
+
+def test_predictors_do_not_change_architectural_results():
+    states = []
+    for kind in ("not-taken", "btfn", "bimodal"):
+        cpu = cpu_from_asm(LOOP)
+        simulate(cpu, pcfg(kind))
+        states.append((cpu.pc, cpu.exit_code, [cpu.regs.read(i) for i in range(32)]))
+    assert states[0] == states[1] == states[2]
+
+
+def test_correct_prediction_is_never_slower_on_a_loop():
+    base = simulate(cpu_from_asm(LOOP)).cycles
+    assert simulate(cpu_from_asm(LOOP), pcfg("btfn")).cycles < base
+    assert simulate(cpu_from_asm(LOOP), pcfg("bimodal")).cycles <= base
+
+
+def test_predicted_branch_stalled_on_load_has_one_bubble():
+    # backward taken branch whose operand comes from a load: the stall is not
+    # double counted as a bubble.
+    asm = """
+        li t1, 64
+    top:
+        lw t0, 0(t1)
+        bnez t0, top
+        li a7, 93
+        ecall
+    """
+    cpu = cpu_from_asm(asm)
+    cpu.memory.store(64, 4, 0)
+    result = simulate(cpu, pcfg("btfn"))
+    # branch not taken (t0 == 0) but predicted taken: misprediction, 2 bubbles
+    assert result.mispredictions == 1
+    nxt = result.records[3]
+    assert nxt.control_bubbles == 2

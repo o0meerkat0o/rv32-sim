@@ -21,6 +21,7 @@ Early development. See [ROADMAP.md](ROADMAP.md) for what is done and what is nex
 python -m rv32 assemble prog.s [-o prog.bin] [--base ADDR] [--listing]
 python -m rv32 run prog.s [--max-steps N] [--memory BYTES] [--regs]
 python -m rv32 trace prog.s
+python -m rv32 pipeline prog.s [--no-forwarding] [--predictor not-taken|btfn|bimodal] [--diagram]
 # add --stats to run or trace to print cycle counts and CPI
 ```
 

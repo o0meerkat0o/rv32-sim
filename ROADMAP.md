@@ -36,7 +36,7 @@ Work proceeds in small steps. Each step leaves the test suite passing.
 - [x] Single-cycle model with cycle counts
 - [x] 5-stage pipeline (IF, ID, EX, MEM, WB)
 - [x] Data hazards: forwarding and load-use stalls
-- [ ] Control hazards: flush, simple branch prediction
+- [x] Control hazards: flush, simple branch prediction
 - [x] Pipeline diagram output and CPI statistics
 
 ## Stage 7: Polish

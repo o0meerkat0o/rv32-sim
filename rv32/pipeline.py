@@ -9,9 +9,17 @@ Assumptions:
 * Separate instruction and data memories, so fetch and MEM never conflict.
 * The register file writes in the first half of a cycle and reads in the
   second, so a consumer in ID may read a value written by WB in the same cycle.
-* Branches and jumps resolve in EX. Branches are predicted not taken; a taken
-  branch or any jump squashes the wrong-path fetches, so the next correct
-  instruction is fetched in the cycle after the branch's EX.
+* Jumps resolve in EX: any jump that changes pc squashes the wrong-path
+  fetches, so the next correct instruction is fetched in the cycle after the
+  jump's EX (two bubbles).
+* Conditional branches are resolved in EX too, and a wrong prediction costs the
+  same two bubbles. The predictor is chosen with `PipelineConfig.predictor`:
+  `not-taken` (the default; every taken branch is a misprediction), `btfn`
+  (static: backward branches predicted taken, forward ones not taken; the
+  target is known in ID, so a correctly predicted taken branch costs one
+  bubble) and `bimodal` (a table of 2-bit saturating counters indexed by pc,
+  with an ideal branch target buffer, so a correctly predicted taken branch
+  costs nothing).
 * Every source register is needed at the start of EX (stores included).
 * With forwarding, ALU-style results are bypassed from the end of EX and load
   results from the end of MEM, so only a load followed by a dependent
@@ -25,7 +33,9 @@ from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
 from rv32.cpu import CPU
-from rv32.decode import extract_fields
+from rv32.decode import extract_fields, imm_b
+
+PREDICTORS = ("not-taken", "btfn", "bimodal")
 
 # opcodes
 _OP, _OP_IMM, _LOAD, _STORE = 0x33, 0x13, 0x03, 0x23
@@ -39,6 +49,41 @@ class PipelineConfig:
     """Pipeline options."""
 
     forwarding: bool = True
+    predictor: str = "not-taken"
+    bimodal_entries: int = 64
+
+    def __post_init__(self) -> None:
+        if self.predictor not in PREDICTORS:
+            raise ValueError(f"unknown predictor {self.predictor!r}; choose from {PREDICTORS}")
+        if self.bimodal_entries < 1:
+            raise ValueError("bimodal_entries must be positive")
+
+
+class BranchPredictor:
+    """Direction predictor for conditional branches."""
+
+    def __init__(self, config: PipelineConfig) -> None:
+        self.kind = config.predictor
+        self._entries = config.bimodal_entries
+        self._counters = [1] * self._entries  # weakly not taken
+
+    def predict(self, pc: int, offset: int) -> bool:
+        if self.kind == "btfn":
+            return offset < 0
+        if self.kind == "bimodal":
+            return self._counters[(pc >> 2) % self._entries] >= 2
+        return False
+
+    def update(self, pc: int, taken: bool) -> None:
+        if self.kind != "bimodal":
+            return
+        i = (pc >> 2) % self._entries
+        self._counters[i] = min(3, self._counters[i] + 1) if taken else max(0, self._counters[i] - 1)
+
+    @property
+    def taken_bubbles(self) -> int:
+        """Cycles lost when a taken branch is predicted correctly."""
+        return 1 if self.kind == "btfn" else 0
 
 
 @dataclass(frozen=True)
@@ -61,6 +106,8 @@ class PipelineResult:
     """Outcome of a pipeline simulation."""
 
     records: List[Record]
+    branches: int = 0           # conditional branches executed
+    mispredictions: int = 0     # of those, how many were predicted wrongly
 
     @property
     def instructions(self) -> int:
@@ -116,7 +163,13 @@ class _Scheduler:
         # register -> earliest cycle a consumer can be in EX
         self._ready: dict[int, int] = {}
 
-    def add(self, pc: int, word: int, redirects: bool) -> None:
+    def add(self, pc: int, word: int, redirect: str = "none") -> None:
+        """Schedule one instruction.
+
+        `redirect` says when the following fetch is steered: "none" (the
+        sequential instruction is right), "decode" (a correctly predicted
+        taken branch, target known in ID) or "execute" (resolved in EX).
+        """
         srcs, dest = sources_and_dest(word)
         natural_fetch = max(self._prev_decode, 1)
         fetch = max(natural_fetch, self._redirect)
@@ -143,7 +196,12 @@ class _Scheduler:
                 self._ready[dest] = execute + (2 if is_load else 1)
             else:
                 self._ready[dest] = execute + 3  # one cycle after the producer's WB
-        self._redirect = execute + 1 if redirects else 0
+        if redirect == "execute":
+            self._redirect = execute + 1
+        elif redirect == "decode":
+            self._redirect = execute  # one cycle after the last cycle in ID
+        else:
+            self._redirect = 0
 
 
 def simulate(cpu: CPU, config: Optional[PipelineConfig] = None,
@@ -153,16 +211,32 @@ def simulate(cpu: CPU, config: Optional[PipelineConfig] = None,
     Exceptions raised by the functional CPU (illegal instruction, misaligned
     access, ...) propagate unchanged.
     """
-    sched = _Scheduler(config if config is not None else PipelineConfig())
+    config = config if config is not None else PipelineConfig()
+    sched = _Scheduler(config)
+    predictor = BranchPredictor(config)
+    branches = mispredictions = 0
     count = 0
     while not cpu.halted and (max_steps is None or count < max_steps):
         pc = cpu.pc
         word = cpu.memory.load(pc, 4)
         cpu.step()
         count += 1
-        redirects = cpu.pc != ((pc + 4) & 0xFFFFFFFF) and not cpu.halted
-        sched.add(pc, word, redirects)
-    return PipelineResult(sched.records)
+        moved = cpu.pc != ((pc + 4) & 0xFFFFFFFF) and not cpu.halted
+        redirect = "execute" if moved else "none"
+        if word & 0x7F == _BRANCH:
+            # A branch to the next instruction is indistinguishable from not taken.
+            branches += 1
+            predicted = predictor.predict(pc, imm_b(word))
+            predictor.update(pc, moved)
+            if predicted != moved:
+                mispredictions += 1
+                redirect = "execute"
+            elif moved and predictor.taken_bubbles:
+                redirect = "decode"
+            else:
+                redirect = "none"
+        sched.add(pc, word, redirect)
+    return PipelineResult(sched.records, branches, mispredictions)
 
 
 def render_diagram(result: PipelineResult, disasm=None, limit: Optional[int] = None) -> List[str]:
