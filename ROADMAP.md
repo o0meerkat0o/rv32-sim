@@ -40,6 +40,6 @@ Work proceeds in small steps. Each step leaves the test suite passing.
 - [x] Pipeline diagram output and CPI statistics
 
 ## Stage 7: Polish
-- [ ] Architecture write-up in docs/
+- [x] Architecture write-up in docs/
 - [x] Example programs (fibonacci, sorting, string routines)
 - [ ] Packaging and a tagged release

@@ -90,3 +90,7 @@
 - A branch whose target is the next instruction is treated as not taken, since it is indistinguishable from fall-through in the trace.
 - `PipelineResult` now carries `branches` and `mispredictions`, and `python -m rv32 pipeline` prints both and accepts `--predictor`.
 - Tests are in `tests/test_pipeline.py` and `tests/test_cli.py`: hand-counted bubble totals for loops under each predictor, counter hysteresis across a nested loop, a branch stalled on a load, validation of the options, and unchanged architectural results.
+
+## 2026-12-13 (architecture write-up)
+- Added `docs/ARCHITECTURE.md`: module map, data flow from source to timing, assembler passes and layout, functional simulator rules (wraparound, x0, extension, alignment, halting), the two timing models, the CLI contract and the testing approach, plus known gaps.
+- `tests/test_docs.py` checks that every module in `rv32/` appears in the note, that every module the note names exists, and that the README links to it, so the note is flagged when modules are added or renamed.
