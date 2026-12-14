@@ -1,8 +1,27 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "rv32-sim"
-version = "0.1.0"
+dynamic = ["version"]
 description = "A RISC-V (RV32I) assembler and instruction-set simulator in Python"
+readme = "README.md"
 requires-python = ">=3.9"
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Assemblers",
+    "Topic :: System :: Emulators",
+]
+
+[project.scripts]
+rv32 = "rv32.cli:main"
+
+[tool.setuptools]
+packages = ["rv32"]
+
+[tool.setuptools.dynamic]
+version = { attr = "rv32.__version__" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

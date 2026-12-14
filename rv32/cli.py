@@ -6,6 +6,7 @@ import argparse
 import sys
 from typing import List, Optional, Sequence, TextIO
 
+from . import __version__
 from .asm_parse import AsmError
 from .assembler import Program, assemble
 from .cpu import (
@@ -173,6 +174,7 @@ def _cmd_trace(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="rv32", description="RV32I assembler and simulator")
+    parser.add_argument("--version", action="version", version=f"rv32-sim {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     asm = sub.add_parser("assemble", help="assemble a source file")

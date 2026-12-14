@@ -94,3 +94,8 @@
 ## 2026-12-13 (architecture write-up)
 - Added `docs/ARCHITECTURE.md`: module map, data flow from source to timing, assembler passes and layout, functional simulator rules (wraparound, x0, extension, alignment, halting), the two timing models, the CLI contract and the testing approach, plus known gaps.
 - `tests/test_docs.py` checks that every module in `rv32/` appears in the note, that every module the note names exists, and that the README links to it, so the note is flagged when modules are added or renamed.
+
+## 2026-12-14 (packaging)
+- `pyproject.toml` now declares a setuptools build backend, the README as the long description, and an `rv32` console script pointing at `rv32.cli:main`. The version is read from `rv32.__version__` so it is defined in one place. A wheel builds and contains the entry point.
+- Added `rv32 --version` (also `python -m rv32 --version`), which prints `rv32-sim <version>`.
+- `tests/test_packaging.py` checks the version format, the flag's output, single-sourcing of the version, the entry point and that no subpackage is left out of the package list. Tagging a release is still open.

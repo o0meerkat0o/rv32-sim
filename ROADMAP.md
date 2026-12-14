@@ -42,4 +42,5 @@ Work proceeds in small steps. Each step leaves the test suite passing.
 ## Stage 7: Polish
 - [x] Architecture write-up in docs/
 - [x] Example programs (fibonacci, sorting, string routines)
-- [ ] Packaging and a tagged release
+- [x] Packaging (pip-installable, `rv32` command, `--version`)
+- [ ] Tagged release

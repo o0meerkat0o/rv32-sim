@@ -15,6 +15,15 @@ Early development. See [ROADMAP.md](ROADMAP.md) for what is done and what is nex
 - `examples/` sample assembly programs (Fibonacci table, bubble sort, string routines)
 - `docs/` the [architecture note](docs/ARCHITECTURE.md) and the dev log
 
+## Installation
+
+```
+pip install .
+rv32 --version
+```
+
+Installing provides an `rv32` command that takes the same subcommands as `python -m rv32`.
+
 ## Usage
 
 ```
