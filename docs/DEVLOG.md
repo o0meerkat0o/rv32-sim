@@ -99,3 +99,8 @@
 - `pyproject.toml` now declares a setuptools build backend, the README as the long description, and an `rv32` console script pointing at `rv32.cli:main`. The version is read from `rv32.__version__` so it is defined in one place. A wheel builds and contains the entry point.
 - Added `rv32 --version` (also `python -m rv32 --version`), which prints `rv32-sim <version>`.
 - `tests/test_packaging.py` checks the version format, the flag's output, single-sourcing of the version, the entry point and that no subpackage is left out of the package list. Tagging a release is still open.
+
+## 2026-12-14 (differential tests)
+- Added `tests/test_differential.py`. A small oracle, written separately from `rv32/cpu.py` using plain integers (floor division, modulo, no lookup tables shared with the CPU), executes one instruction on a copy of the state. Random instructions of every RV32I class are run on both with seeded random registers, biased towards edge values (0, 1, 31, 32, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF), with aliased registers and x0 destinations, and the registers, pc and a data window of memory are compared.
+- Misaligned loads, stores and jump targets must raise on the CPU exactly when the oracle says so. JALR targets are cleared of bit 0 before the alignment check.
+- No external simulator (spike, qemu) is available in this environment, so the oracle stands in as the reference. Temporarily breaking SRA or the JALR bit-0 clearing in the CPU makes the tests fail. Running the official riscv-tests programs is still open.

@@ -30,7 +30,7 @@ Work proceeds in small steps. Each step leaves the test suite passing.
 ## Stage 5: Verification
 - [ ] Run official riscv-tests rv32ui programs
 - [x] GitHub Actions CI
-- [ ] Differential tests against a reference where available
+- [x] Differential tests against a reference where available (no external simulator is installed here, so an independent oracle in the tests is used)
 
 ## Stage 6: Microarchitecture
 - [x] Single-cycle model with cycle counts
