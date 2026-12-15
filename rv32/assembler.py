@@ -63,6 +63,7 @@ U_OPS = {"lui": 0x37, "auipc": 0x17}
 
 ECALL = 0x00000073
 EBREAK = 0x00100073
+FENCE = 0x0FF0000F  # fence iorw, iorw
 
 
 @dataclass
@@ -386,6 +387,9 @@ def _encode(stmt: Statement, pc: int, symbols: Dict[str, int]) -> int:
         if op == "ebreak":
             ctx.expect(0)
             return EBREAK
+        if op == "fence":
+            ctx.expect(0)  # the pred/succ operands are not supported; plain fence is iorw, iorw
+            return FENCE
     except ValueError as exc:
         raise ctx.error(str(exc)) from None
     raise ctx.error(f"unknown instruction {op!r}")

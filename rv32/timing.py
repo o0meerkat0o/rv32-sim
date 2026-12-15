@@ -22,6 +22,7 @@ class InstrClass(Enum):
     BRANCH = "branch"
     JUMP = "jump"      # JAL, JALR
     SYSTEM = "system"  # ECALL, EBREAK
+    FENCE = "fence"    # FENCE (a no-op on this single-hart model)
 
 
 _OPCODE_CLASS = {
@@ -35,6 +36,7 @@ _OPCODE_CLASS = {
     0x6F: InstrClass.JUMP,
     0x67: InstrClass.JUMP,
     0x73: InstrClass.SYSTEM,
+    0x0F: InstrClass.FENCE,
 }
 
 
@@ -58,6 +60,7 @@ class CycleModel:
     branch: int = 1
     jump: int = 1
     system: int = 1
+    fence: int = 1
     taken_branch_penalty: int = 1
 
     def __post_init__(self) -> None:

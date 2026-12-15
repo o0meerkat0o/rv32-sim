@@ -213,6 +213,13 @@ class CPU:
             target = self._jump_target((self.regs.read(f.rs1) + imm_i(word)) & ~1)
             self.regs.write(f.rd, next_pc)
             next_pc = target
+        elif op == 0x0F:  # MISC-MEM
+            # FENCE orders memory accesses between harts and devices; with one
+            # hart and in-order memory it changes nothing. The pred/succ/fm
+            # bits and the reserved rd/rs1 fields are ignored, as the spec
+            # requires. funct3 = 1 is FENCE.I (Zifencei), not part of RV32I.
+            if f.funct3 != 0:
+                raise IllegalInstruction(word, self.pc)
         elif op == 0x73:  # SYSTEM: only ECALL and EBREAK exist in base RV32I
             if word == 0x00000073:
                 number = self.regs.read(17)

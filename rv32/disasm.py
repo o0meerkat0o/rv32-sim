@@ -66,6 +66,8 @@ def disassemble(word: int, pc: int | None = None) -> str:
         text = f"lui {rd}, {(imm_u(word) >> 12) & 0xFFFFF:#x}"
     elif op == 0x17:
         text = f"auipc {rd}, {(imm_u(word) >> 12) & 0xFFFFF:#x}"
+    elif op == 0x0F and f.funct3 == 0:
+        text = "fence"
     elif op == 0x73 and f.rd == 0 and f.rs1 == 0 and f.funct3 == 0:
         if word >> 20 == 0:
             text = "ecall"

@@ -19,6 +19,7 @@ Work proceeds in small steps. Each step leaves the test suite passing.
 - [x] Branches and jumps (JAL, JALR)
 - [x] LUI, AUIPC
 - [x] ECALL / EBREAK and a halt convention
+- [x] FENCE as a no-op
 
 ## Stage 4: Assembler
 - [x] Tokenizer and parser

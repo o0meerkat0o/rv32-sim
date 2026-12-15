@@ -57,13 +57,14 @@ Parsing is separate from assembly so that syntax errors carry a line number (`As
 - **Sign and zero extension.** Loads use a table from `funct3` to `(width, sign-extend)`. Immediates are sign-extended in `decode.py`, with the B and J immediates reassembled from their scattered bit positions.
 - **Alignment.** Loads and stores must be naturally aligned (`MisalignedAccess`), and taken branches and jumps must target a 4-byte-aligned address (`InstructionAddressMisaligned`). `jalr` clears bit 0 of the target before the check, as the specification requires. Out-of-range addresses raise the memory error.
 - **Faults are precise.** A faulting instruction changes no architectural state and is not counted in the statistics.
+- **FENCE.** `FENCE` (opcode `0x0F`, funct3 0) retires as a no-op: there is one hart and memory is in order. Its fm/pred/succ bits and reserved rd/rs1 fields are ignored. `FENCE.I` (funct3 1) is Zifencei, not RV32I, and stays illegal. The assembler accepts a bare `fence` (iorw, iorw) only.
 - **Halting.** `ECALL` with `a7 == 93` stores `a0` as the exit code and halts; `EBREAK` halts with no exit code. In both cases pc is left pointing at the halting instruction. Any other syscall number raises `UnsupportedSyscall`. Stepping a halted CPU raises `Halted`.
 
 ## Timing models
 
 Timing is deliberately separate from execution. The functional CPU is the single source of truth for what a program does; the timing models only decide what it costs.
 
-**Single-cycle model (`timing.py`).** Each retired instruction is classified (ALU, upper, load, store, branch, jump, system) and charged cycles by a `CycleModel`. The default `UNIT_MODEL` charges one cycle per instruction, so CPI is 1.0. A non-default model can charge extra for loads and for taken branches.
+**Single-cycle model (`timing.py`).** Each retired instruction is classified (ALU, upper, load, store, branch, jump, system, fence) and charged cycles by a `CycleModel`. The default `UNIT_MODEL` charges one cycle per instruction, so CPI is 1.0. A non-default model can charge extra for loads and for taken branches.
 
 **Pipeline model (`pipeline.py`).** `simulate(cpu, config)` runs the functional CPU to completion, recording each retired instruction, and a scheduler then assigns every instruction a cycle in each of IF, ID, EX, MEM and WB. This trace-driven approach means the pipeline can never disagree with the functional simulator about results, and the scheduler is a short pure function of the instruction stream. The cost is that it cannot model wrong-path execution; wrong-path fetches are accounted for as bubbles instead.
 

@@ -104,3 +104,8 @@
 - Added `tests/test_differential.py`. A small oracle, written separately from `rv32/cpu.py` using plain integers (floor division, modulo, no lookup tables shared with the CPU), executes one instruction on a copy of the state. Random instructions of every RV32I class are run on both with seeded random registers, biased towards edge values (0, 1, 31, 32, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF), with aliased registers and x0 destinations, and the registers, pc and a data window of memory are compared.
 - Misaligned loads, stores and jump targets must raise on the CPU exactly when the oracle says so. JALR targets are cleared of bit 0 before the alignment check.
 - No external simulator (spike, qemu) is available in this environment, so the oracle stands in as the reference. Temporarily breaking SRA or the JALR bit-0 clearing in the CPU makes the tests fail. Running the official riscv-tests programs is still open.
+
+## 2026-12-14 (FENCE)
+- FENCE was missing: the base ISA includes it, but the CPU raised IllegalInstruction for opcode 0x0F, so any program using it (including the riscv-tests programs) could not run. It now retires as a no-op, ignoring fm/pred/succ and the reserved rd/rs1 fields. FENCE.I (funct3 1) stays illegal because it belongs to Zifencei.
+- `timing.py` gained an `InstrClass.FENCE` class and a `CycleModel.fence` cost (default 1). The disassembler prints `fence`, and the assembler accepts a bare `fence` (iorw, iorw). Operands are rejected rather than silently dropped.
+- Tests are in `tests/test_fence.py`: register state untouched across odd field values, reserved funct3 values illegal, per-class cycle accounting, assembler and disassembler round trip, and no false load-use stall in the pipeline model.
