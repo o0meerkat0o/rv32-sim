@@ -29,7 +29,8 @@ Work proceeds in small steps. Each step leaves the test suite passing.
 - [x] Command-line interface: assemble, run, trace
 
 ## Stage 5: Verification
-- [ ] Run official riscv-tests rv32ui programs
+- [ ] Run official riscv-tests rv32ui programs (needs a toolchain to build them)
+- [x] Self-checking rv32ui-style programs (arithmetic, branches, jumps, loads, stores, LUI/AUIPC)
 - [x] GitHub Actions CI
 - [x] Differential tests against a reference where available (no external simulator is installed here, so an independent oracle in the tests is used)
 

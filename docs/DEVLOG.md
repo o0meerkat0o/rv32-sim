@@ -109,3 +109,8 @@
 - FENCE was missing: the base ISA includes it, but the CPU raised IllegalInstruction for opcode 0x0F, so any program using it (including the riscv-tests programs) could not run. It now retires as a no-op, ignoring fm/pred/succ and the reserved rd/rs1 fields. FENCE.I (funct3 1) stays illegal because it belongs to Zifencei.
 - `timing.py` gained an `InstrClass.FENCE` class and a `CycleModel.fence` cost (default 1). The disassembler prints `fence`, and the assembler accepts a bare `fence` (iorw, iorw). Operands are rejected rather than silently dropped.
 - Tests are in `tests/test_fence.py`: register state untouched across odd field values, reserved funct3 values illegal, per-class cycle accounting, assembler and disassembler round trip, and no false load-use stall in the pipeline model.
+
+## 2026-12-15 (rv32ui-style tests)
+- Added `tests/test_rv32ui_style.py`. The official riscv-tests programs cannot be built here, so these follow their method: each case loads operands, runs one instruction and the program itself compares the result with a hand-written literal, exiting with the case number on a mismatch. A test that deliberately fails checks that the case number is reported.
+- Coverage: every register-register and register-immediate ALU operation with boundary values (shift amounts of 32 and 33, SLT against INT_MIN, SLTIU with a sign-extended immediate), rd aliasing rs1/rs2, x0 as destination and source, LUI/AUIPC, all six branches in both outcomes, JAL/JALR link values, JALR clearing bit 0 and reading its base before writing rd, load sign/zero extension, partial-width stores and negative offsets.
+- Numeric local labels (`1f`, `2b`) are not supported by the assembler; the tests use named labels. The official-suite roadmap item stays open.

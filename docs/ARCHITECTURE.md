@@ -85,6 +85,6 @@ Timing is deliberately separate from execution. The functional CPU is the single
 
 ## Known gaps
 
-- The official `riscv-tests` rv32ui programs are not run yet; they need a toolchain that CI does not have.
+- The official `riscv-tests` rv32ui programs are not run yet; they need a toolchain that CI does not have. `tests/test_rv32ui_style.py` covers the same ground with self-checking programs written in this repo's assembler.
 - There are no CSRs, no privilege modes and no interrupts. `ECALL` is a host call for exit only.
 - The pipeline model has no caches and assumes separate instruction and data memories.
