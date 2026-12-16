@@ -6,7 +6,7 @@ rv32-sim is a small toolchain: an assembler that turns RV32I source into machine
 
 | Module | Role |
 | --- | --- |
-| `rv32/asm_parse.py` | Tokenizer and parser. Source text becomes a list of `Statement` objects (labels, an operation, typed operands). Nothing is resolved or encoded here. |
+| `rv32/asm_parse.py` | Tokenizer and parser. Source text becomes a list of `Statement` objects (labels, an operation, typed operands). Nothing is encoded here; the one exception is numeric local labels, which `parse_source` renames to unique symbols. |
 | `rv32/assembler.py` | Pseudo-instruction expansion, two-pass label resolution, instruction encoders (`encode_r`, `encode_i`, ...) and directive handling. Produces a `Program`. |
 | `rv32/decode.py` | Field extraction and the five immediate decoders (`imm_i`, `imm_s`, `imm_b`, `imm_u`, `imm_j`). Shared by the CPU, the disassembler and the pipeline model. |
 | `rv32/disasm.py` | Turns a 32-bit word back into assembly text, used by listings and traces. |
@@ -39,6 +39,8 @@ The dependency direction is strictly downward: `cli` uses everything, `pipeline`
 Parsing is separate from assembly so that syntax errors carry a line number (`AsmError`) and so the passes work on structured data rather than strings.
 
 **Pseudo-instructions** (`li`, `mv`, `j`, `ret`, `la`, `call`, ...) are expanded to base instructions before any address is assigned. Their size depends only on the statement, never on a label's value: `li` takes one word for values in the 12-bit signed range and two otherwise, while `la`, `call` and `tail` always take two. That keeps pass one a simple counter and avoids the iterate-until-stable problem that variable-size branches would bring.
+
+**Numeric local labels** (`1:`, referenced as `1f` or `1b`) are handled at the end of parsing. Each definition of `N:` is renamed `N$k`, where k counts the definitions of N so far, and each reference becomes the nearest following (`f`) or preceding (`b`) definition. A label written on the same line as the referencing instruction counts as already defined, so `1: j 1b` loops on itself and `1: j 1f` goes to the next `1:`. The generated names start with a digit, so they cannot clash with user labels, and they appear in `Program.symbols`. An unmatched reference is an error on the referencing line.
 
 **Pass one** walks the statements, gives every instruction a 4-byte slot and records every directive's size. Labels are stored as `(section, offset)` because the data section's base address is not known until the text size is.
 

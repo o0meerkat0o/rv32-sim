@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import List, Optional, Tuple, Union
+from typing import Callable, List, Optional, Tuple, Union
 
 from rv32.regfile import ABI_NAMES
 
@@ -75,7 +75,8 @@ _REGISTERS.update({f"x{i}": i for i in range(32)})
 
 _IDENT = r"[A-Za-z_.$][A-Za-z0-9_.$]*"
 _IDENT_RE = re.compile(_IDENT + r"\Z")
-_LABEL_RE = re.compile(r"\s*(" + _IDENT + r")\s*:")
+_LABEL_RE = re.compile(r"\s*(" + _IDENT + r"|[0-9]+)\s*:")
+_LOCAL_REF_RE = re.compile(r"([0-9]+)([fb])\Z")
 _INT_RE = re.compile(r"[+-]?(0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|[0-9][0-9_]*)\Z")
 _MEM_RE = re.compile(r"(.*)\(\s*([^()]*?)\s*\)\Z")
 _RELOC_RE = re.compile(r"%(hi|lo)\(\s*([^()]*?)\s*\)\Z")
@@ -209,6 +210,8 @@ def parse_operand(text: str, line: int = 0) -> Operand:
         if not isinstance(offset, (Immediate, Symbol, Reloc)):
             raise AsmError(line, f"bad memory offset: {offset_text!r}")
         return MemRef(offset, base)
+    if _LOCAL_REF_RE.match(text):
+        return Symbol(text)  # numeric local label reference, resolved by parse_source
     if _IDENT_RE.match(text):
         return Symbol(text)
     raise AsmError(line, f"cannot parse operand {text!r}")
@@ -236,6 +239,55 @@ def parse_line(text: str, line: int = 1) -> Optional[Statement]:
     return Statement(line, labels, op, operands)
 
 
+def _rewrite_symbols(operand: Operand, rename: Callable[[str], str]) -> Operand:
+    """Return ``operand`` with every ``Symbol`` name passed through ``rename``."""
+    if isinstance(operand, Symbol):
+        return Symbol(rename(operand.name))
+    if isinstance(operand, Reloc):
+        return Reloc(operand.kind, _rewrite_symbols(operand.target, rename))  # type: ignore[arg-type]
+    if isinstance(operand, MemRef):
+        return MemRef(_rewrite_symbols(operand.offset, rename), operand.base)  # type: ignore[arg-type]
+    return operand
+
+
+def resolve_local_labels(statements: List[Statement]) -> None:
+    """Give numeric local labels (``1:`` with ``1f`` / ``1b``) unique names.
+
+    Each definition of ``N:`` becomes ``N$k`` (k counts definitions of N, from
+    1). A name starting with a digit cannot be written as an ordinary label, so
+    the generated names never collide. ``Nb`` refers to the closest definition
+    at or before the referencing statement, ``Nf`` to the closest one after it.
+    """
+    defined: dict = {}
+    forward: List[Tuple[int, str, int]] = []  # (line, name, wanted definition index)
+    for stmt in statements:
+        renamed: List[str] = []
+        for label in stmt.labels:
+            if label.isdigit():
+                defined[label] = defined.get(label, 0) + 1
+                label = f"{label}${defined[label]}"
+            renamed.append(label)
+        stmt.labels = renamed
+
+        def rename(name: str, line: int = stmt.line) -> str:
+            m = _LOCAL_REF_RE.match(name)
+            if not m:
+                return name
+            number, direction = m.group(1), m.group(2)
+            count = defined.get(number, 0)
+            if direction == "b":
+                if count == 0:
+                    raise AsmError(line, f"undefined local label {name!r}")
+                return f"{number}${count}"
+            forward.append((line, name, count + 1))
+            return f"{number}${count + 1}"
+
+        stmt.operands = [_rewrite_symbols(o, rename) for o in stmt.operands]
+    for line, name, wanted in forward:
+        if defined.get(name[:-1], 0) < wanted:
+            raise AsmError(line, f"undefined local label {name!r}")
+
+
 def parse_source(source: str) -> List[Statement]:
     """Parse a whole program into statements, in source order."""
     statements: List[Statement] = []
@@ -243,4 +295,5 @@ def parse_source(source: str) -> List[Statement]:
         stmt = parse_line(text, number)
         if stmt is not None:
             statements.append(stmt)
+    resolve_local_labels(statements)
     return statements

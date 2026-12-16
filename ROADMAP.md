@@ -24,6 +24,7 @@ Work proceeds in small steps. Each step leaves the test suite passing.
 ## Stage 4: Assembler
 - [x] Tokenizer and parser
 - [x] Labels and two-pass resolution
+- [x] Numeric local labels (`1:`, `1f`, `1b`)
 - [x] Pseudo-instructions (li, mv, j, ret, nop, ...)
 - [x] Directives (.text, .data, .word, .byte, .asciz)
 - [x] Command-line interface: assemble, run, trace
