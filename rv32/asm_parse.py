@@ -288,6 +288,49 @@ def resolve_local_labels(statements: List[Statement]) -> None:
             raise AsmError(line, f"undefined local label {name!r}")
 
 
+def _substitute_constants(operand: Operand, constants: dict) -> Operand:
+    if isinstance(operand, Symbol) and operand.name in constants:
+        return Immediate(constants[operand.name])
+    if isinstance(operand, Reloc):
+        return Reloc(operand.kind, _substitute_constants(operand.target, constants))  # type: ignore[arg-type]
+    if isinstance(operand, MemRef):
+        return MemRef(_substitute_constants(operand.offset, constants), operand.base)  # type: ignore[arg-type]
+    return operand
+
+
+def resolve_constants(statements: List[Statement]) -> None:
+    """Handle ``.equ NAME, value`` and ``.set NAME, value``.
+
+    The value must be a number or an earlier constant. Constants are replaced
+    by their value in every later operand, so they work anywhere a number does
+    (``li``, ``addi``, ``.word``, ``%lo(...)``, ``offset(reg)``). The directive
+    itself is removed; any labels on its line stay attached to the next
+    statement's position. A constant must be defined before it is used, and
+    cannot be redefined or share a name with a label.
+    """
+    constants: dict = {}
+    labels: set = set()
+    for stmt in statements:
+        labels.update(stmt.labels)
+        stmt.operands = [_substitute_constants(o, constants) for o in stmt.operands]
+        if stmt.op not in (".equ", ".set"):
+            continue
+        ops = stmt.operands
+        if (len(ops) != 2 or not isinstance(ops[0], Symbol)
+                or not isinstance(ops[1], Immediate)):
+            raise AsmError(stmt.line, f"{stmt.op} expects a name and a numeric value")
+        name = ops[0].name
+        if name in constants or name in labels:
+            raise AsmError(stmt.line, f"symbol {name!r} is already defined")
+        constants[name] = ops[1].value
+        stmt.op = None
+        stmt.operands = []
+    for stmt in statements:
+        for label in stmt.labels:
+            if label in constants:
+                raise AsmError(stmt.line, f"symbol {label!r} is already defined")
+
+
 def parse_source(source: str) -> List[Statement]:
     """Parse a whole program into statements, in source order."""
     statements: List[Statement] = []
@@ -296,4 +339,5 @@ def parse_source(source: str) -> List[Statement]:
         if stmt is not None:
             statements.append(stmt)
     resolve_local_labels(statements)
+    resolve_constants(statements)
     return statements

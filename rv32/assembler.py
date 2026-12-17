@@ -26,6 +26,9 @@ Sections: ``.text`` (the default) holds instructions and is loaded at ``base``.
 The data section is placed right after the text, rounded up to 4 bytes (or to
 the largest ``.align`` used in it), so ``la`` can reach data labels. ``.globl``
 and ``.global`` are accepted and ignored.
+
+``.equ NAME, value`` (or ``.set``) defines a numeric constant, usable in any
+operand after its definition. It is substituted at parse time and takes no space.
 """
 
 from __future__ import annotations

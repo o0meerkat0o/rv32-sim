@@ -27,6 +27,7 @@ Work proceeds in small steps. Each step leaves the test suite passing.
 - [x] Numeric local labels (`1:`, `1f`, `1b`)
 - [x] Pseudo-instructions (li, mv, j, ret, nop, ...)
 - [x] Directives (.text, .data, .word, .byte, .asciz)
+- [x] Named constants (`.equ` / `.set`)
 - [x] Command-line interface: assemble, run, trace
 
 ## Stage 5: Verification

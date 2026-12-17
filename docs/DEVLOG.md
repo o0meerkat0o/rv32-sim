@@ -119,3 +119,8 @@
 - The assembler now accepts numeric local labels as in GNU as: `1:` may be defined any number of times, `1f` refers to the next definition and `1b` to the previous one. This was a noted gap, since the riscv-tests programs and most compiler output use them.
 - Handled in `rv32/asm_parse.py` by `resolve_local_labels`, run at the end of `parse_source`: definitions are renamed `N$k` and references rewritten, including inside `%hi`/`%lo` and memory operands, so the assembler needs no change. A label on the same line as a reference counts as defined (`1: j 1b` is a self-loop). Unmatched references raise `AsmError` with the line of the reference.
 - Tests are in `tests/test_local_labels.py`: branch and jump offsets in both directions, reuse of one number, same-line cases, `0` and multi-digit numbers, loops that run, data labels, undefined references, and that `0b11` / `0x1f` are still numbers.
+
+## 2026-12-17 (named constants)
+- Added `.equ NAME, value` and `.set NAME, value`. Constants were missing, so programs had to repeat magic numbers. The directive is handled in `rv32/asm_parse.py` by `resolve_constants`, run after local-label resolution: later uses are replaced by the number (including in `li`, `%hi`/`%lo`, `offset(reg)` and data directives), so `li` still picks its size from the value and addresses are unaffected.
+- A constant must be a number or an earlier constant and must be defined before use. Redefinition, or a name shared with a label (before or after), raises `AsmError`.
+- Tests are in `tests/test_equ.py`.
