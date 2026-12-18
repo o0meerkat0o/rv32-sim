@@ -28,6 +28,7 @@ Work proceeds in small steps. Each step leaves the test suite passing.
 - [x] Pseudo-instructions (li, mv, j, ret, nop, ...)
 - [x] Directives (.text, .data, .word, .byte, .asciz)
 - [x] Named constants (`.equ` / `.set`)
+- [x] Constant expressions in operands (`COUNT*4+1`, `(1<<n)-1`, `~0xF`)
 - [x] Command-line interface: assemble, run, trace
 
 ## Stage 5: Verification

@@ -124,3 +124,9 @@
 - Added `.equ NAME, value` and `.set NAME, value`. Constants were missing, so programs had to repeat magic numbers. The directive is handled in `rv32/asm_parse.py` by `resolve_constants`, run after local-label resolution: later uses are replaced by the number (including in `li`, `%hi`/`%lo`, `offset(reg)` and data directives), so `li` still picks its size from the value and addresses are unaffected.
 - A constant must be a number or an earlier constant and must be defined before use. Redefinition, or a name shared with a label (before or after), raises `AsmError`.
 - Tests are in `tests/test_equ.py`.
+
+## 2026-12-17 (constant expressions)
+- Operands can now be constant expressions: `+ - * / % << >> & | ^ ~`, unary `+`/`-`, parentheses, numbers, character literals and `.equ` constants, with C precedence. Before this, `li a0, N+4` or `.word 1<<3` was a syntax error, which forced hand-computed numbers next to every `.equ`.
+- `rv32/asm_parse.py` parses an operand that is made only of expression tokens (with at least one operator, and valid grammar) into an `Expr`, and `resolve_constants` evaluates it to an `Immediate`, so the assembler proper is unchanged. This works in immediates, `offset(reg)`, `%hi`/`%lo`, data directives and `.equ` values (`.equ BYTES, WORDS*4`). `li` still sizes itself from the final value and range checks apply to the result.
+- Division and modulo truncate towards zero, `>>` is an arithmetic shift on the unbounded value, and shift counts outside 0..64 and division by zero raise `AsmError` with the source line. Labels cannot appear in expressions yet (only constants defined earlier), so `la a0, x+4` is still open. `4(8)` remains a syntax error.
+- Tests are in `tests/test_expressions.py`.

@@ -38,6 +38,18 @@ class Symbol:
 
 
 @dataclass(frozen=True)
+class Expr:
+    """An unevaluated constant expression such as ``COUNT * 4 + 1``.
+
+    Evaluated by ``resolve_constants`` once every ``.equ`` constant is known;
+    no ``Expr`` remains in the statements after ``parse_source``.
+    """
+
+    text: str
+    line: int = 0
+
+
+@dataclass(frozen=True)
 class StringLiteral:
     value: bytes
 
@@ -47,18 +59,18 @@ class Reloc:
     """``%hi(x)`` or ``%lo(x)`` where x is a symbol or an integer."""
 
     kind: str
-    target: Union[Symbol, Immediate]
+    target: Union[Symbol, Immediate, Expr]
 
 
 @dataclass(frozen=True)
 class MemRef:
     """``offset(base)``; the offset defaults to ``Immediate(0)``."""
 
-    offset: Union[Immediate, Symbol, Reloc]
+    offset: Union[Immediate, Symbol, Reloc, Expr]
     base: Register
 
 
-Operand = Union[Register, Immediate, Symbol, StringLiteral, Reloc, MemRef]
+Operand = Union[Register, Immediate, Symbol, Expr, StringLiteral, Reloc, MemRef]
 
 
 @dataclass
@@ -173,6 +185,135 @@ def _unescape(body: str, line: int) -> bytes:
             raise AsmError(line, f"unknown escape '\\{esc}'")
     return bytes(out)
 
+_EXPR_TOKEN_RE = re.compile(
+    r"\s*(?:(?P<num>0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|[0-9][0-9_]*)"
+    r"|(?P<chr>'(?:\\.|[^\\'])')"
+    r"|(?P<name>" + _IDENT + r")"
+    r"|(?P<op><<|>>|[-+*/%&|^~()]))"
+)
+_BINARY_LEVELS = (("|",), ("^",), ("&",), ("<<", ">>"), ("+", "-"), ("*", "/", "%"))
+
+
+def _tokenize_expr(text: str, line: int) -> List[Tuple[str, str]]:
+    tokens: List[Tuple[str, str]] = []
+    pos = 0
+    while pos < len(text):
+        if not text[pos:].strip():
+            break
+        m = _EXPR_TOKEN_RE.match(text, pos)
+        if not m:
+            raise AsmError(line, f"cannot parse operand {text.strip()!r}")
+        kind = m.lastgroup or ""
+        tokens.append((kind, m.group(kind)))
+        pos = m.end()
+    return tokens
+
+
+class _AnyName(dict):
+    """Stand-in constants table that knows every name, to check syntax only."""
+
+    def __contains__(self, key: object) -> bool:
+        return True
+
+    def __missing__(self, key: str) -> int:
+        return 1
+
+
+def _looks_like_expr(text: str, line: int) -> bool:
+    """True if ``text`` is made only of expression tokens, with an operator."""
+    try:
+        tokens = _tokenize_expr(text, line)
+        if not any(kind == "op" for kind, _ in tokens):
+            return False
+        evaluate_expr(text, _AnyName(), line)
+    except AsmError as err:
+        # Arithmetic errors are reported later with the real values.
+        return "division by zero" in err.message or "shift count" in err.message
+    return True
+
+
+def evaluate_expr(text: str, constants: dict, line: int = 0) -> int:
+    """Evaluate a constant expression with C-like precedence.
+
+    Supports ``+ - * / % << >> & | ^ ~``, unary ``+``/``-``, parentheses,
+    numbers, character literals and ``.equ`` constants. Division and modulo
+    truncate towards zero. The result is an unbounded integer; range checks
+    happen where the value is used.
+    """
+    tokens = _tokenize_expr(text, line)
+    pos = 0
+    shown = text.strip()
+
+    def peek() -> Tuple[str, str]:
+        return tokens[pos] if pos < len(tokens) else ("end", "")
+
+    def take() -> Tuple[str, str]:
+        nonlocal pos
+        tok = peek()
+        pos += 1
+        return tok
+
+    def binary(level: int) -> int:
+        if level == len(_BINARY_LEVELS):
+            return unary()
+        value = binary(level + 1)
+        while peek()[0] == "op" and peek()[1] in _BINARY_LEVELS[level]:
+            op = take()[1]
+            rhs = binary(level + 1)
+            if op == "|":
+                value |= rhs
+            elif op == "^":
+                value ^= rhs
+            elif op == "&":
+                value &= rhs
+            elif op in ("<<", ">>"):
+                if rhs < 0 or rhs > 64:
+                    raise AsmError(line, f"shift count out of range in {shown!r}")
+                value = value << rhs if op == "<<" else value >> rhs
+            elif op == "+":
+                value += rhs
+            elif op == "-":
+                value -= rhs
+            elif op == "*":
+                value *= rhs
+            else:
+                if rhs == 0:
+                    raise AsmError(line, f"division by zero in {shown!r}")
+                quotient = abs(value) // abs(rhs)
+                if (value < 0) != (rhs < 0):
+                    quotient = -quotient
+                value = quotient if op == "/" else value - quotient * rhs
+        return value
+
+    def unary() -> int:
+        kind, tok = take()
+        if kind == "num":
+            return int(tok.replace("_", ""), 0)
+        if kind == "chr":
+            data = _unescape(tok[1:-1], line)
+            if len(data) != 1:
+                raise AsmError(line, "character literal must be one byte")
+            return data[0]
+        if kind == "name":
+            if tok not in constants:
+                raise AsmError(
+                    line, f"{tok!r} is not a constant defined earlier with .equ/.set")
+            return constants[tok]
+        if kind == "op" and tok in ("+", "-", "~"):
+            value = unary()
+            return -value if tok == "-" else ~value if tok == "~" else value
+        if kind == "op" and tok == "(":
+            value = binary(0)
+            if take() != ("op", ")"):
+                raise AsmError(line, f"expected ')' in {shown!r}")
+            return value
+        raise AsmError(line, f"bad expression {shown!r}")
+
+    value = binary(0)
+    if pos != len(tokens):
+        raise AsmError(line, f"bad expression {shown!r}")
+    return value
+
 
 def parse_operand(text: str, line: int = 0) -> Operand:
     """Parse a single operand."""
@@ -185,6 +326,8 @@ def parse_operand(text: str, line: int = 0) -> Operand:
         return StringLiteral(_unescape(text[1:-1], line))
     if text[0] == "'":
         if len(text) < 3 or text[-1] != "'":
+            if _looks_like_expr(text, line):
+                return Expr(text, line)
             raise AsmError(line, "bad character literal")
         data = _unescape(text[1:-1], line)
         if len(data) != 1:
@@ -197,23 +340,26 @@ def parse_operand(text: str, line: int = 0) -> Operand:
     reloc = _RELOC_RE.match(text)
     if reloc:
         inner = parse_operand(reloc.group(2), line)
-        if not isinstance(inner, (Symbol, Immediate)):
+        if not isinstance(inner, (Symbol, Immediate, Expr)):
             raise AsmError(line, f"%{reloc.group(1)} needs a symbol or integer")
         return Reloc(reloc.group(1), inner)
     mem = _MEM_RE.match(text)
     if mem:
-        base = parse_operand(mem.group(2), line)
-        if not isinstance(base, Register):
+        base_text = mem.group(2).strip().lower()
+        if base_text in _REGISTERS:
+            offset_text = mem.group(1).strip()
+            offset = parse_operand(offset_text, line) if offset_text else Immediate(0)
+            if not isinstance(offset, (Immediate, Symbol, Reloc, Expr)):
+                raise AsmError(line, f"bad memory offset: {offset_text!r}")
+            return MemRef(offset, Register(_REGISTERS[base_text]))
+        if not _looks_like_expr(text, line):
             raise AsmError(line, f"expected a register inside parentheses: {text!r}")
-        offset_text = mem.group(1).strip()
-        offset = parse_operand(offset_text, line) if offset_text else Immediate(0)
-        if not isinstance(offset, (Immediate, Symbol, Reloc)):
-            raise AsmError(line, f"bad memory offset: {offset_text!r}")
-        return MemRef(offset, base)
     if _LOCAL_REF_RE.match(text):
         return Symbol(text)  # numeric local label reference, resolved by parse_source
     if _IDENT_RE.match(text):
         return Symbol(text)
+    if _looks_like_expr(text, line):
+        return Expr(text, line)
     raise AsmError(line, f"cannot parse operand {text!r}")
 
 
@@ -289,6 +435,8 @@ def resolve_local_labels(statements: List[Statement]) -> None:
 
 
 def _substitute_constants(operand: Operand, constants: dict) -> Operand:
+    if isinstance(operand, Expr):
+        return Immediate(evaluate_expr(operand.text, constants, operand.line))
     if isinstance(operand, Symbol) and operand.name in constants:
         return Immediate(constants[operand.name])
     if isinstance(operand, Reloc):
