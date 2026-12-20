@@ -440,13 +440,38 @@ def resolve_local_labels(statements: List[Statement]) -> None:
 _SYMBOL_OFFSET_RE = re.compile(r"\s*(" + _IDENT + r")\s*([+-])(.*)\Z", re.S)
 
 
+_OFFSET_FIRST_RE = re.compile(r"(.+)\+\s*(" + _IDENT + r")\s*\Z", re.S)
+_LOWER_THAN_ADD = set("<>&|^")
+
+
+def _top_level_lower_precedence(text: str) -> bool:
+    """True if ``text`` has a shift/bitwise operator outside parentheses."""
+    depth = 0
+    for ch in text:
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif depth == 0 and ch in _LOWER_THAN_ADD:
+            return True
+    return False
+
+
 def _symbol_offset(expr: Expr, constants: dict) -> Optional[Symbol]:
     """Parse ``label + constant-expression`` (or ``label - ...``), else None.
 
-    The label must not be an ``.equ`` constant. The offset is evaluated now,
+    ``constant + label`` is accepted too. The label must not be an ``.equ``
+    constant. The offset is evaluated now,
     so only constants and numbers may appear in it; the label's address is
     added by the assembler once labels are placed.
     """
+    first = _OFFSET_FIRST_RE.match(expr.text)
+    if (first and first.group(2) not in constants
+            and first.group(2).lower() not in _REGISTERS
+            and not _SYMBOL_OFFSET_RE.match(expr.text)
+            and not _top_level_lower_precedence(first.group(1))):
+        offset = evaluate_expr("(" + first.group(1) + ")", constants, expr.line)
+        return Symbol(first.group(2), offset)
     m = _SYMBOL_OFFSET_RE.match(expr.text)
     if not m or m.group(1) in constants or m.group(1).lower() in _REGISTERS:
         return None

@@ -78,3 +78,35 @@ def test_equ_constant_plus_number_is_still_a_number():
 def test_offset_must_be_constant():
     with pytest.raises(AsmError):
         assemble("la a0, buf+other\n.data\nbuf: .word 0\nother: .word 0")
+
+
+def test_constant_before_label_is_parsed():
+    stmts = parse_source(".equ N, 3\nla a0, 4+buf\nla a1, (2*8) + buf\nla a2, N*4+buf")
+    ops = [st.operands[1] for st in stmts if getattr(st, "operands", None)]
+    assert ops == [Symbol("buf", 4), Symbol("buf", 16), Symbol("buf", 12)]
+
+
+def test_constant_before_label_matches_label_first_form():
+    a = assemble("la a0, 12+buf\n.data\nbuf: .word 0")
+    b = assemble("la a0, buf+12\n.data\nbuf: .word 0")
+    assert a.words == b.words
+
+
+def test_data_word_constant_before_label():
+    prog = assemble(".data\nbuf: .word 0\nptr: .word 8+buf, -4+buf")
+    words = struct.unpack("<3I", prog.data)
+    assert words[1] == prog.data_base + 8
+    assert words[2] == (prog.data_base - 4) & 0xFFFFFFFF
+
+
+def test_constant_before_label_rejects_lower_precedence_operator():
+    # 1<<2+buf would mean 1<<(2+buf), which is not an offset.
+    with pytest.raises(AsmError):
+        assemble("la a0, 1<<2+buf\n.data\nbuf: .word 0")
+
+
+def test_label_minus_form_still_works_and_label_minus_label_rejected():
+    stmts = parse_source("la a0, buf-8")
+    assert stmts[0].operands[1] == Symbol("buf", -8)
+    with pytest.raises(AsmError):
+        assemble("la a0, 4-buf\n.data\nbuf: .word 0")

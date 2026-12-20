@@ -136,3 +136,8 @@
 - `Symbol` gained an `addend` field. The offset side is evaluated by the existing constant evaluator in `resolve_constants` (so `.equ` names and arithmetic work there), and the assembler adds the addend to the label address, including the pc-relative `auipc`/`addi` pair used by `la`, whose %hi part is computed from the final address so carries are handled.
 - Only `label ± constant` is supported; the offset cannot contain another label, and `4+buf` is still rejected. Addresses wrap to 32 bits in data words.
 - Tests are in `tests/test_symbol_offsets.py`.
+
+## 2026-12-20 (constant before label)
+- `constant + label` now works wherever `label + constant` did (`la a0, 4+buf`, `.word 8+buf`, `(2*8)+buf`). It was the remaining asymmetry noted after label offsets.
+- The prefix is evaluated by the existing constant evaluator and becomes the `Symbol` addend. A prefix with a shift or bitwise operator outside parentheses (`1<<2+buf`) is rejected, since C precedence would make that `1<<(2+buf)`. `4-buf` stays unsupported because it needs a negated label.
+- Tests added to `tests/test_symbol_offsets.py`.
