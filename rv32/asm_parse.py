@@ -34,7 +34,10 @@ class Immediate:
 
 @dataclass(frozen=True)
 class Symbol:
+    """A label reference, optionally with a constant offset (``buf+4``)."""
+
     name: str
+    addend: int = 0
 
 
 @dataclass(frozen=True)
@@ -388,7 +391,7 @@ def parse_line(text: str, line: int = 1) -> Optional[Statement]:
 def _rewrite_symbols(operand: Operand, rename: Callable[[str], str]) -> Operand:
     """Return ``operand`` with every ``Symbol`` name passed through ``rename``."""
     if isinstance(operand, Symbol):
-        return Symbol(rename(operand.name))
+        return Symbol(rename(operand.name), operand.addend)
     if isinstance(operand, Reloc):
         return Reloc(operand.kind, _rewrite_symbols(operand.target, rename))  # type: ignore[arg-type]
     if isinstance(operand, MemRef):
@@ -434,10 +437,31 @@ def resolve_local_labels(statements: List[Statement]) -> None:
             raise AsmError(line, f"undefined local label {name!r}")
 
 
+_SYMBOL_OFFSET_RE = re.compile(r"\s*(" + _IDENT + r")\s*([+-])(.*)\Z", re.S)
+
+
+def _symbol_offset(expr: Expr, constants: dict) -> Optional[Symbol]:
+    """Parse ``label + constant-expression`` (or ``label - ...``), else None.
+
+    The label must not be an ``.equ`` constant. The offset is evaluated now,
+    so only constants and numbers may appear in it; the label's address is
+    added by the assembler once labels are placed.
+    """
+    m = _SYMBOL_OFFSET_RE.match(expr.text)
+    if not m or m.group(1) in constants or m.group(1).lower() in _REGISTERS:
+        return None
+    offset = evaluate_expr("(" + m.group(3) + ")", constants, expr.line)
+    return Symbol(m.group(1), offset if m.group(2) == "+" else -offset)
+
+
 def _substitute_constants(operand: Operand, constants: dict) -> Operand:
     if isinstance(operand, Expr):
+        symbol = _symbol_offset(operand, constants)
+        if symbol is not None:
+            return symbol
         return Immediate(evaluate_expr(operand.text, constants, operand.line))
-    if isinstance(operand, Symbol) and operand.name in constants:
+    if (isinstance(operand, Symbol) and operand.name in constants
+            and not operand.addend):
         return Immediate(constants[operand.name])
     if isinstance(operand, Reloc):
         return Reloc(operand.kind, _substitute_constants(operand.target, constants))  # type: ignore[arg-type]

@@ -130,3 +130,9 @@
 - `rv32/asm_parse.py` parses an operand that is made only of expression tokens (with at least one operator, and valid grammar) into an `Expr`, and `resolve_constants` evaluates it to an `Immediate`, so the assembler proper is unchanged. This works in immediates, `offset(reg)`, `%hi`/`%lo`, data directives and `.equ` values (`.equ BYTES, WORDS*4`). `li` still sizes itself from the final value and range checks apply to the result.
 - Division and modulo truncate towards zero, `>>` is an arithmetic shift on the unbounded value, and shift counts outside 0..64 and division by zero raise `AsmError` with the source line. Labels cannot appear in expressions yet (only constants defined earlier), so `la a0, x+4` is still open. `4(8)` remains a syntax error.
 - Tests are in `tests/test_expressions.py`.
+
+## 2026-12-19 (label offsets)
+- Operands of the form `label + expr` or `label - expr` are now accepted, so `la a0, buf+4`, `lw t0, buf+8(zero)`, `.word table+8` and `beq x0, x0, top+4` work. This was the open item noted after constant expressions; before it, pointing into the middle of a buffer needed a separate label.
+- `Symbol` gained an `addend` field. The offset side is evaluated by the existing constant evaluator in `resolve_constants` (so `.equ` names and arithmetic work there), and the assembler adds the addend to the label address, including the pc-relative `auipc`/`addi` pair used by `la`, whose %hi part is computed from the final address so carries are handled.
+- Only `label ± constant` is supported; the offset cannot contain another label, and `4+buf` is still rejected. Addresses wrap to 32 bits in data words.
+- Tests are in `tests/test_symbol_offsets.py`.

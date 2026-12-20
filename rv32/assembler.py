@@ -10,6 +10,7 @@ Operand conventions:
   encoded offset is ``label - pc``.
 * An ``Immediate`` in a branch or ``jal`` target position is the raw byte
   offset, written as it should be encoded.
+* A ``Symbol`` may carry a constant offset (``buf+4``, ``end-2*N``).
 * A ``Symbol`` anywhere an integer is expected stands for the label's
   absolute address. ``%hi(x)`` and ``%lo(x)`` split a value so that
   ``lui rd, %hi(x)`` followed by ``addi rd, rd, %lo(x)`` rebuilds it.
@@ -309,7 +310,7 @@ class _Context:
         if isinstance(op, Immediate):
             return op.value
         if isinstance(op, Symbol):
-            return self.lookup(op.name)
+            return self.lookup(op.name) + op.addend
         if isinstance(op, Reloc):
             inner = self.value(op.target)
             return _hi(inner) if op.kind == "hi" else _lo(inner)
@@ -318,7 +319,7 @@ class _Context:
     def target_offset(self, op: Operand) -> int:
         """Branch/jump target: a label becomes pc-relative, a number is raw."""
         if isinstance(op, Symbol):
-            return (self.lookup(op.name) - self.pc)
+            return self.lookup(op.name) + op.addend - self.pc
         if isinstance(op, Immediate):
             return op.value
         raise self.error(f"expected a label or offset, got {op}")
@@ -380,7 +381,7 @@ def _encode(stmt: Statement, pc: int, symbols: Dict[str, int]) -> int:
         if op in ("_addi_pcrel_lo", "_jalr_pcrel_lo"):
             # Second half of a pair: the auipc sits one word earlier.
             rd, rs1, target = ctx.expect(3)
-            low = _lo(ctx.lookup(target.name) - (pc - 4))
+            low = _lo(ctx.lookup(target.name) + target.addend - (pc - 4))
             if op == "_addi_pcrel_lo":
                 return encode_i(low, ctx.reg(rs1), 0, ctx.reg(rd), 0x13)
             return encode_i(low, ctx.reg(rs1), 0, ctx.reg(rd), 0x67)
