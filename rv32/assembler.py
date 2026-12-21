@@ -36,7 +36,8 @@ from __future__ import annotations
 
 import struct
 from dataclasses import dataclass, field
-from typing import Dict, List
+from dataclasses import replace
+from typing import Dict, List, Tuple
 
 from rv32.asm_parse import (
     AsmError,
@@ -404,10 +405,15 @@ def _encode(stmt: Statement, pc: int, symbols: Dict[str, int]) -> int:
 _INT_DIRECTIVES = {".byte": (1, -(1 << 7), (1 << 8) - 1),
                    ".half": (2, -(1 << 15), (1 << 16) - 1),
                    ".word": (4, -(1 << 31), (1 << 32) - 1)}
+# GNU spellings of the integer directives.
+_INT_DIRECTIVES.update({".short": _INT_DIRECTIVES[".half"],
+                        ".2byte": _INT_DIRECTIVES[".half"],
+                        ".long": _INT_DIRECTIVES[".word"],
+                        ".4byte": _INT_DIRECTIVES[".word"]})
 _STRING_DIRECTIVES = {".ascii": False, ".asciz": True, ".string": True}
 _IGNORED_DIRECTIVES = {".globl", ".global"}
 _DATA_DIRECTIVES = (set(_INT_DIRECTIVES) | set(_STRING_DIRECTIVES)
-                    | {".space", ".zero", ".align", ".p2align", ".balign"})
+                    | {".space", ".skip", ".zero", ".align", ".p2align", ".balign"})
 _ALIGN_DIRECTIVES = (".align", ".p2align", ".balign")
 _MAX_ALIGN_BYTES = 1 << 12
 
@@ -438,10 +444,24 @@ def _directive_size(stmt: Statement, offset: int) -> int:
                 raise AsmError(stmt.line, f"{op} expects string literals, got {item}")
             total += len(item.value) + (1 if _STRING_DIRECTIVES[op] else 0)
         return total
-    if op in (".space", ".zero"):
-        count = _directive_count(stmt)
-        return count
+    if op in _SPACE_DIRECTIVES:
+        return _space_operands(stmt)[0]
     return -offset % _alignment_bytes(stmt)
+
+
+_SPACE_DIRECTIVES = (".space", ".skip", ".zero")
+
+
+def _space_operands(stmt: Statement) -> Tuple[int, int]:
+    """(size, fill byte) of .space/.skip SIZE[, FILL]; .zero takes no fill."""
+    ops = stmt.operands
+    if len(ops) == 2 and stmt.op != ".zero":
+        fill = ops[1]
+        if not isinstance(fill, Immediate) or not -128 <= fill.value <= 255:
+            raise AsmError(stmt.line, f"{stmt.op} fill value must be a number in [-128, 255]")
+        size_only = replace(stmt, operands=ops[:1])
+        return _directive_count(size_only), fill.value & 0xFF
+    return _directive_count(stmt), 0
 
 
 def _directive_count(stmt: Statement, limit: int = 1 << 24) -> int:
@@ -469,7 +489,10 @@ def _emit_directive(stmt: Statement, offset: int, symbols: Dict[str, int]) -> by
     if op in _STRING_DIRECTIVES:
         tail = b"\0" if _STRING_DIRECTIVES[op] else b""
         return b"".join(item.value + tail for item in stmt.operands)
-    return bytes(_directive_size(stmt, offset))  # .space, .zero, alignment
+    if op in _SPACE_DIRECTIVES:
+        size, fill = _space_operands(stmt)
+        return bytes([fill]) * size
+    return bytes(_directive_size(stmt, offset))  # alignment
 
 
 def _align_up(value: int, alignment: int) -> int:

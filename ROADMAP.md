@@ -27,6 +27,7 @@ Work proceeds in small steps. Each step leaves the test suite passing.
 - [x] Numeric local labels (`1:`, `1f`, `1b`)
 - [x] Pseudo-instructions (li, mv, j, ret, nop, ...)
 - [x] Directives (.text, .data, .word, .byte, .asciz)
+- [x] GNU directive aliases (`.short`, `.long`, `.2byte`, `.4byte`, `.skip`) and `.space N, fill`
 - [x] Named constants (`.equ` / `.set`)
 - [x] Constant expressions in operands (`COUNT*4+1`, `(1<<n)-1`, `~0xF`)
 - [x] Label offsets in operands (`la a0, buf+4`, `.word table+8`)

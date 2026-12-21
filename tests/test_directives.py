@@ -159,7 +159,7 @@ def test_duplicate_label_across_sections():
     ".data\n.ascii",
     ".data\n.space",
     ".data\n.space -1",
-    ".data\n.space 1, 2",
+    ".data\n.space 1, 2, 3",
     ".data\n.align 13",
     ".data\n.align x",
     ".text 1",
@@ -249,5 +249,38 @@ def test_balign_in_text_up_to_four_is_noop():
     ".data\n.balign -4",
 ])
 def test_bad_alignment_operands(src):
+    with pytest.raises(AsmError):
+        assemble(src)
+
+
+def test_gnu_integer_directive_aliases():
+    src = ".data\n.short 0x1234\n.2byte -1\n.long 0xAABBCCDD\n.4byte 1"
+    assert data_of(src) == bytes.fromhex("3412 FFFF DDCCBBAA 01000000")
+
+
+@pytest.mark.parametrize("src", [".data\n.short 65536", ".data\n.long -2147483649",
+                                 ".data\n.2byte -32769", ".data\n.4byte 4294967296"])
+def test_alias_range_checks_match_originals(src):
+    with pytest.raises(AsmError):
+        assemble(src)
+
+
+def test_skip_is_space():
+    assert data_of(".data\n.skip 3\n.byte 9") == b"\0\0\0\x09"
+
+
+def test_space_fill_value():
+    assert data_of(".data\n.space 3, 0xAB\n.skip 2, -1") == b"\xab\xab\xab\xff\xff"
+
+
+def test_space_fill_does_not_move_labels_wrongly():
+    prog = assemble(".data\na: .space 5, 7\nb: .byte 1")
+    assert prog.symbols["b"] - prog.symbols["a"] == 5
+    assert prog.data == bytes([7] * 5) + b"\x01"
+
+
+@pytest.mark.parametrize("src", [".data\n.space 2, 256", ".data\n.space 2, -129",
+                                 ".data\n.zero 2, 1", ".data\n.space 1, 2, 3"])
+def test_bad_space_fill(src):
     with pytest.raises(AsmError):
         assemble(src)

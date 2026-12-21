@@ -146,3 +146,8 @@
 - Added `.balign N` (alignment in bytes, must be a power of two) and `.p2align N` (alias of `.align`, a power of two exponent). Compiler output and hand-written GNU-style sources use both spellings, and only `.align` was accepted.
 - All three share one helper, `_alignment_bytes`, in `rv32/assembler.py`. As before, they raise the data section alignment (and so the data base) and pad within `.data`; in `.text` an alignment of up to 4 bytes is a no-op because instructions are word aligned, and anything larger is an error. Limit is 4096 bytes.
 - Tests added to `tests/test_directives.py`: padding, no-op cases, data base movement, the text-section rule and bad operands (non power of two, zero, negative, too large).
+
+## 2026-12-21 (directive aliases and fill)
+- Added the GNU spellings `.short`/`.2byte` (same as `.half`), `.long`/`.4byte` (same as `.word`) and `.skip` (same as `.space`), and an optional fill byte for `.space`/`.skip` (`.space 16, 0xAA`). Hand-written and compiler-generated sources use these, and they were rejected as unknown directives.
+- The aliases share the range checks of the originals. The fill must be in [-128, 255]; `.zero` takes no fill. The old test that rejected `.space 1, 2` now rejects `.space 1, 2, 3`.
+- Tests added to `tests/test_directives.py`.
