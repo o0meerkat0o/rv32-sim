@@ -141,3 +141,8 @@
 - `constant + label` now works wherever `label + constant` did (`la a0, 4+buf`, `.word 8+buf`, `(2*8)+buf`). It was the remaining asymmetry noted after label offsets.
 - The prefix is evaluated by the existing constant evaluator and becomes the `Symbol` addend. A prefix with a shift or bitwise operator outside parentheses (`1<<2+buf`) is rejected, since C precedence would make that `1<<(2+buf)`. `4-buf` stays unsupported because it needs a negated label.
 - Tests added to `tests/test_symbol_offsets.py`.
+
+## 2026-12-20 (alignment directives)
+- Added `.balign N` (alignment in bytes, must be a power of two) and `.p2align N` (alias of `.align`, a power of two exponent). Compiler output and hand-written GNU-style sources use both spellings, and only `.align` was accepted.
+- All three share one helper, `_alignment_bytes`, in `rv32/assembler.py`. As before, they raise the data section alignment (and so the data base) and pad within `.data`; in `.text` an alignment of up to 4 bytes is a no-op because instructions are word aligned, and anything larger is an error. Limit is 4096 bytes.
+- Tests added to `tests/test_directives.py`: padding, no-op cases, data base movement, the text-section rule and bad operands (non power of two, zero, negative, too large).

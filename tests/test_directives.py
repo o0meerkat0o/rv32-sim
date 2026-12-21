@@ -209,3 +209,45 @@ def test_program_reads_its_own_data_on_the_cpu():
     assert cpu.regs.read(6) == 0xFFFFFFFE
     assert cpu.regs.read(7) == 200
     assert cpu.regs.read(28) == 0xFFFFFFC8
+
+
+def test_balign_pads_to_byte_boundary():
+    prog = assemble(".data\n.byte 1\n.balign 4\nx: .byte 2\n.balign 8\ny: .byte 3")
+    assert prog.data == b"\x01\0\0\0\x02\0\0\0\x03"
+    assert prog.symbols["x"] - prog.data_base == 4
+    assert prog.symbols["y"] - prog.data_base == 8
+
+
+def test_balign_one_and_already_aligned_add_nothing():
+    assert data_of(".data\n.byte 1\n.balign 1\n.byte 2") == b"\x01\x02"
+    assert data_of(".data\n.word 1\n.balign 4\n.byte 5") == b"\x01\0\0\0\x05"
+
+
+def test_p2align_matches_align():
+    src = ".data\n.byte 1\n{} 3\nx: .byte 2"
+    assert data_of(src.format(".p2align")) == data_of(src.format(".align"))
+
+
+def test_balign_moves_data_base():
+    prog = assemble("nop\n.data\n.balign 16\nv: .byte 1", base=0)
+    assert prog.data_base == 16
+
+
+def test_balign_in_text_up_to_four_is_noop():
+    assert len(assemble(".balign 4\nnop").words) == 1
+    assert len(assemble(".p2align 2\nnop").words) == 1
+    with pytest.raises(AsmError):
+        assemble(".balign 8\nnop")
+
+
+@pytest.mark.parametrize("src", [
+    ".data\n.balign 3",       # not a power of two
+    ".data\n.balign 0",
+    ".data\n.balign 8192",    # beyond the supported maximum
+    ".data\n.balign",
+    ".data\n.p2align 13",
+    ".data\n.balign -4",
+])
+def test_bad_alignment_operands(src):
+    with pytest.raises(AsmError):
+        assemble(src)

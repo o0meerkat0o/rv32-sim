@@ -407,7 +407,19 @@ _INT_DIRECTIVES = {".byte": (1, -(1 << 7), (1 << 8) - 1),
 _STRING_DIRECTIVES = {".ascii": False, ".asciz": True, ".string": True}
 _IGNORED_DIRECTIVES = {".globl", ".global"}
 _DATA_DIRECTIVES = (set(_INT_DIRECTIVES) | set(_STRING_DIRECTIVES)
-                    | {".space", ".zero", ".align"})
+                    | {".space", ".zero", ".align", ".p2align", ".balign"})
+_ALIGN_DIRECTIVES = (".align", ".p2align", ".balign")
+_MAX_ALIGN_BYTES = 1 << 12
+
+
+def _alignment_bytes(stmt: Statement, limit: int = _MAX_ALIGN_BYTES) -> int:
+    """Alignment in bytes requested by .align/.p2align (power) or .balign (bytes)."""
+    if stmt.op == ".balign":
+        value = _directive_count(stmt, limit=limit)
+        if value == 0 or value & (value - 1):
+            raise AsmError(stmt.line, f".balign operand {value} is not a power of two")
+        return value
+    return 1 << _directive_count(stmt, limit=limit.bit_length() - 1)
 
 
 def _directive_size(stmt: Statement, offset: int) -> int:
@@ -429,9 +441,7 @@ def _directive_size(stmt: Statement, offset: int) -> int:
     if op in (".space", ".zero"):
         count = _directive_count(stmt)
         return count
-    # .align
-    alignment = 1 << _directive_count(stmt, limit=12)
-    return -offset % alignment
+    return -offset % _alignment_bytes(stmt)
 
 
 def _directive_count(stmt: Statement, limit: int = 1 << 24) -> int:
@@ -459,7 +469,7 @@ def _emit_directive(stmt: Statement, offset: int, symbols: Dict[str, int]) -> by
     if op in _STRING_DIRECTIVES:
         tail = b"\0" if _STRING_DIRECTIVES[op] else b""
         return b"".join(item.value + tail for item in stmt.operands)
-    return bytes(_directive_size(stmt, offset))  # .space, .zero, .align
+    return bytes(_directive_size(stmt, offset))  # .space, .zero, alignment
 
 
 def _align_up(value: int, alignment: int) -> int:
@@ -497,11 +507,11 @@ def assemble_statements(statements: List[Statement], base: int = 0) -> Program:
             continue
         if op in _DATA_DIRECTIVES:
             if section != "data":
-                if op == ".align" and _directive_count(stmt, limit=2) <= 2:
+                if op in _ALIGN_DIRECTIVES and _alignment_bytes(stmt, limit=4) <= 4:
                     continue  # instructions are already 4-byte aligned
                 raise AsmError(stmt.line, f"{op} is only allowed in the .data section")
-            if op == ".align":
-                data_align = max(data_align, 1 << _directive_count(stmt, limit=12))
+            if op in _ALIGN_DIRECTIVES:
+                data_align = max(data_align, _alignment_bytes(stmt))
             size = _directive_size(stmt, data_size)
             data_items.append((stmt, data_size))
             data_size += size
