@@ -202,6 +202,14 @@ def _expand(stmt: Statement) -> List[Statement]:
             raise AsmError(stmt.line, "la needs a label")
         return [make("_auipc_pcrel", reg(0), ops[1]),
                 make("_addi_pcrel_lo", reg(0), reg(0), ops[1])]
+    if op in LOAD_OPS and len(ops) == 2 and isinstance(ops[1], Symbol):
+        # lw rd, label  ->  auipc rd, hi ; lw rd, lo(rd)
+        return [make("_auipc_pcrel", reg(0), ops[1]),
+                make("_pcrel_mem_lo:" + op, reg(0), reg(0), ops[1])]
+    if op in STORE_OPS and len(ops) == 3 and isinstance(ops[1], Symbol):
+        # sw rs, label, rt  ->  auipc rt, hi ; sw rs, lo(rt)
+        return [make("_auipc_pcrel", reg(2), ops[1]),
+                make("_pcrel_mem_lo:" + op, reg(0), reg(2), ops[1])]
     if op in ("call", "tail"):
         need(1)
         if not isinstance(ops[0], Symbol):
@@ -386,6 +394,14 @@ def _encode(stmt: Statement, pc: int, symbols: Dict[str, int]) -> int:
             if op == "_addi_pcrel_lo":
                 return encode_i(low, ctx.reg(rs1), 0, ctx.reg(rd), 0x13)
             return encode_i(low, ctx.reg(rs1), 0, ctx.reg(rd), 0x67)
+        if op.startswith("_pcrel_mem_lo:"):
+            # Second half of a global load/store: the auipc sits one word earlier.
+            data_reg, base_reg, target = ctx.expect(3)
+            real = op.split(":", 1)[1]
+            low = _lo(ctx.lookup(target.name) + target.addend - (pc - 4))
+            if real in LOAD_OPS:
+                return encode_i(low, ctx.reg(base_reg), LOAD_OPS[real], ctx.reg(data_reg), 0x03)
+            return encode_s(low, ctx.reg(data_reg), ctx.reg(base_reg), STORE_OPS[real])
         if op == "ecall":
             ctx.expect(0)
             return ECALL

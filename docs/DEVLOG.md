@@ -157,3 +157,9 @@
 - Those directives are recognised in `parse_line` before operand parsing, so their operands are not interpreted; `.section` keeps only its name. Names under `.text`, `.init` and `.fini` select the code section; `.data`, `.rodata`, `.bss`, `.sdata`, `.sbss` and `.srodata` (and dotted suffixes) select the data section. Anything else is an error. `.rodata` and `.bss` share the single data section and `.bss` is not zero-fill only, since there is one image.
 - `.option` is ignored, so `.option rvc` is not honoured; compressed instructions are not supported anyway.
 - Tests are in `tests/test_sections.py`.
+
+## 2026-12-22 (global loads and stores)
+- Added the GNU global-access pseudos: `lb/lh/lw/lbu/lhu rd, label` and `sb/sh/sw rs, label, rt`. They expand to `auipc` plus the memory instruction with a pc-relative low part, so data can be read or written by name without a separate `la`. Label offsets work (`lw t0, table+4`).
+- The load form uses `rd` as its own scratch register; the store form needs an explicit scratch register `rt`, which is clobbered (it ends up holding the high part of the address). A store with no scratch register is an error. Both always take two words, so pass one sizing is unchanged.
+- The second half is an internal op `_pcrel_mem_lo:<op>` that reuses the pc-relative low-part computation from `la`/`call`.
+- Tests are in `tests/test_global_mem.py`: sign/zero extension per width, truncating stores, a label past a %hi carry boundary, x0 as destination and the error cases.
