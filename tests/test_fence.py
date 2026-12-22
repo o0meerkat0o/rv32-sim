@@ -89,12 +89,51 @@ def test_assembler_emits_plain_fence():
     assert assemble("fence").words == [FENCE_IORW]
 
 
-def test_assembler_rejects_fence_operands():
+@pytest.mark.parametrize("text, word", [
+    ("fence rw, rw", 0x0330000F),
+    ("fence w, r", 0x0120000F),
+    ("fence iorw, iorw", FENCE_IORW),
+    ("fence r, rw", 0x0230000F),
+    ("fence ow, i", 0x0580000F),
+    ("fence RW,W", 0x0310000F),
+    ("fence.tso", 0x8330000F),
+])
+def test_assembler_encodes_fence_sets(text, word):
+    assert assemble(text).words == [word]
+
+
+@pytest.mark.parametrize("text", [
+    "fence rw", "fence rw, rw, rw", "fence x, r", "fence r, 1", "fence r, buf+1",
+    "fence.tso rw, rw",
+])
+def test_assembler_rejects_bad_fence_operands(text):
     from rv32.asm_parse import AsmError
     with pytest.raises(AsmError):
-        assemble("fence rw, rw")
+        assemble(text)
 
 
+@pytest.mark.parametrize("text", [
+    "fence rw, rw", "fence w, r", "fence r, rw", "fence ow, i", "fence.tso",
+])
+def test_fence_sets_round_trip_through_disassembly(text):
+    word = assemble(text).words[0]
+    assert disassemble(word) == text
+
+
+def test_fence_with_sets_executes_as_a_no_op():
+    program = assemble("""
+        li a0, 7
+        fence w, r
+        fence.tso
+        fence rw, rw
+        addi a0, a0, 1
+        li a7, 93
+        ecall
+    """)
+    cpu = CPU(Memory(4096))
+    cpu.memory.load_bytes(0, program.to_bytes())
+    cpu.run(max_steps=20)
+    assert cpu.halted and cpu.exit_code == 8
 def test_assembled_fence_runs_and_exits():
     program = assemble("""
         li a0, 5

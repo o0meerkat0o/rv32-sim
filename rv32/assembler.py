@@ -69,6 +69,23 @@ U_OPS = {"lui": 0x37, "auipc": 0x17}
 ECALL = 0x00000073
 EBREAK = 0x00100073
 FENCE = 0x0FF0000F  # fence iorw, iorw
+FENCE_TSO = 0x8330000F  # fence.tso: fm = 1000, pred = rw, succ = rw
+_FENCE_BASE = 0x0000000F
+_FENCE_BITS = {"i": 8, "o": 4, "r": 2, "w": 1}
+
+
+def _fence_set(ctx: "_Context", operand: Operand) -> int:
+    """Encode a fence predecessor/successor set such as ``rw`` or ``iorw``."""
+    if not isinstance(operand, Symbol) or operand.addend:
+        raise ctx.error(f"bad fence set {operand}")
+    bits = 0
+    for letter in operand.name.lower():
+        if letter not in _FENCE_BITS:
+            raise ctx.error(f"bad fence set {operand.name!r}: use letters from 'iorw'")
+        bits |= _FENCE_BITS[letter]
+    if not bits:
+        raise ctx.error("empty fence set")
+    return bits
 
 
 @dataclass
@@ -409,8 +426,13 @@ def _encode(stmt: Statement, pc: int, symbols: Dict[str, int]) -> int:
             ctx.expect(0)
             return EBREAK
         if op == "fence":
-            ctx.expect(0)  # the pred/succ operands are not supported; plain fence is iorw, iorw
-            return FENCE
+            if not ctx.stmt.operands:
+                return FENCE
+            pred, succ = ctx.expect(2)
+            return _FENCE_BASE | (_fence_set(ctx, pred) << 24) | (_fence_set(ctx, succ) << 20)
+        if op == "fence.tso":
+            ctx.expect(0)
+            return FENCE_TSO
     except ValueError as exc:
         raise ctx.error(str(exc)) from None
     raise ctx.error(f"unknown instruction {op!r}")

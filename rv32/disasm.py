@@ -23,6 +23,20 @@ def reg_name(i: int) -> str:
     return ABI_NAMES[i]
 
 
+def _fence_set_name(bits: int) -> str:
+    return "".join(letter for letter, bit in (("i", 8), ("o", 4), ("r", 2), ("w", 1)) if bits & bit)
+
+
+def _disassemble_fence(word: int) -> str:
+    """Name a FENCE, showing the pred/succ sets unless they are the default iorw."""
+    fm, pred, succ = word >> 28, (word >> 24) & 0xF, (word >> 20) & 0xF
+    if fm == 8 and pred == 3 and succ == 3:
+        return "fence.tso"
+    if fm != 0 or not pred or not succ or (pred, succ) == (15, 15):
+        return "fence"
+    return f"fence {_fence_set_name(pred)}, {_fence_set_name(succ)}"
+
+
 def disassemble(word: int, pc: int | None = None) -> str:
     """Return assembly text for one instruction word.
 
@@ -67,7 +81,7 @@ def disassemble(word: int, pc: int | None = None) -> str:
     elif op == 0x17:
         text = f"auipc {rd}, {(imm_u(word) >> 12) & 0xFFFFF:#x}"
     elif op == 0x0F and f.funct3 == 0:
-        text = "fence"
+        text = _disassemble_fence(word)
     elif op == 0x73 and f.rd == 0 and f.rs1 == 0 and f.funct3 == 0:
         if word >> 20 == 0:
             text = "ecall"

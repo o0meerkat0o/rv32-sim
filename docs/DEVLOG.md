@@ -163,3 +163,9 @@
 - The load form uses `rd` as its own scratch register; the store form needs an explicit scratch register `rt`, which is clobbered (it ends up holding the high part of the address). A store with no scratch register is an error. Both always take two words, so pass one sizing is unchanged.
 - The second half is an internal op `_pcrel_mem_lo:<op>` that reuses the pc-relative low-part computation from `la`/`call`.
 - Tests are in `tests/test_global_mem.py`: sign/zero extension per width, truncating stores, a label past a %hi carry boundary, x0 as destination and the error cases.
+
+## 2026-12-22 (fence operands)
+- `fence` now accepts predecessor and successor sets (`fence rw, rw`, `fence w, r`, `fence ow, i`) and `fence.tso` is recognised. Previously only the bare `fence` was accepted and any operands were an error, which rejected the spellings used in compiler output and atomics-style code.
+- Sets are letters from `iorw` in any order and case; an unknown letter, a missing operand, an offset or a number is an error. The bits go in pred [27:24] and succ [23:20] with fm = 0; `fence.tso` is the fixed word 0x8330000F.
+- The disassembler prints the sets (`fence w, r`) and `fence.tso`, and keeps plain `fence` for the default iorw, iorw and for words with an empty set or a non-zero fm that the assembler cannot produce. Execution is unchanged: all fences remain no-ops.
+- Tests are in `tests/test_fence.py`: encodings, error cases, assemble/disassemble round trips and execution.
