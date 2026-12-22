@@ -366,6 +366,11 @@ def parse_operand(text: str, line: int = 0) -> Operand:
     raise AsmError(line, f"cannot parse operand {text!r}")
 
 
+# Directives whose operands are only meaningful to a linker or debugger.
+METADATA_DIRECTIVES = frozenset({".section", ".type", ".size", ".file", ".option",
+                                 ".attribute", ".ident", ".local", ".weak"})
+
+
 def parse_line(text: str, line: int = 1) -> Optional[Statement]:
     """Parse one source line; returns None if it holds nothing."""
     rest = strip_comment(text)
@@ -384,6 +389,15 @@ def parse_line(text: str, line: int = 1) -> Optional[Statement]:
     if not _IDENT_RE.match(pieces[0]):
         raise AsmError(line, f"bad mnemonic {pieces[0]!r}")
     operand_texts = split_operands(pieces[1], line) if len(pieces) > 1 else []
+    if op in METADATA_DIRECTIVES:
+        # Compiler bookkeeping (``@function``, ``.-name``, flag strings) is
+        # not parsed as operands. ``.section`` keeps just its section name.
+        operands: List[Operand] = []
+        if op == ".section":
+            if not operand_texts or not _IDENT_RE.match(operand_texts[0]):
+                raise AsmError(line, ".section needs a section name")
+            operands = [Symbol(operand_texts[0])]
+        return Statement(line, labels, op, operands)
     operands = [parse_operand(t, line) for t in operand_texts]
     return Statement(line, labels, op, operands)
 

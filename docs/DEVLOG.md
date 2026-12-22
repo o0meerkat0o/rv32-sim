@@ -151,3 +151,9 @@
 - Added the GNU spellings `.short`/`.2byte` (same as `.half`), `.long`/`.4byte` (same as `.word`) and `.skip` (same as `.space`), and an optional fill byte for `.space`/`.skip` (`.space 16, 0xAA`). Hand-written and compiler-generated sources use these, and they were rejected as unknown directives.
 - The aliases share the range checks of the originals. The fill must be in [-128, 255]; `.zero` takes no fill. The old test that rejected `.space 1, 2` now rejects `.space 1, 2, 3`.
 - Tests added to `tests/test_directives.py`.
+
+## 2026-12-21 (section and metadata directives)
+- Added `.section NAME[, flags]`, `.rodata` and `.bss`, plus silently ignored `.type`, `.size`, `.file`, `.option`, `.attribute`, `.ident`, `.local` and `.weak`. Compiler-style sources start with lines like `.section .text.init,"ax",@progbits` and `.type main, @function`, which failed in the operand parser (`@function`, `.-main`).
+- Those directives are recognised in `parse_line` before operand parsing, so their operands are not interpreted; `.section` keeps only its name. Names under `.text`, `.init` and `.fini` select the code section; `.data`, `.rodata`, `.bss`, `.sdata`, `.sbss` and `.srodata` (and dotted suffixes) select the data section. Anything else is an error. `.rodata` and `.bss` share the single data section and `.bss` is not zero-fill only, since there is one image.
+- `.option` is ignored, so `.option rvc` is not honoured; compressed instructions are not supported anyway.
+- Tests are in `tests/test_sections.py`.

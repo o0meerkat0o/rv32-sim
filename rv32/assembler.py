@@ -411,7 +411,21 @@ _INT_DIRECTIVES.update({".short": _INT_DIRECTIVES[".half"],
                         ".long": _INT_DIRECTIVES[".word"],
                         ".4byte": _INT_DIRECTIVES[".word"]})
 _STRING_DIRECTIVES = {".ascii": False, ".asciz": True, ".string": True}
-_IGNORED_DIRECTIVES = {".globl", ".global"}
+_IGNORED_DIRECTIVES = {".globl", ".global", ".type", ".size", ".file", ".option",
+                       ".attribute", ".ident", ".local", ".weak"}
+_DATA_SECTION_DIRECTIVES = {".rodata", ".bss"}
+
+
+def _section_for(name: str, line: int) -> str:
+    """Map a ``.section`` name to the ``text`` or ``data`` section."""
+    for prefix in (".text", ".init", ".fini"):
+        if name == prefix or name.startswith(prefix + "."):
+            return "text"
+    for prefix in (".data", ".rodata", ".bss", ".sdata", ".sbss", ".srodata"):
+        if name == prefix or name.startswith(prefix + "."):
+            return "data"
+    raise AsmError(line, f"unsupported section {name!r}")
+
 _DATA_DIRECTIVES = (set(_INT_DIRECTIVES) | set(_STRING_DIRECTIVES)
                     | {".space", ".skip", ".zero", ".align", ".p2align", ".balign"})
 _ALIGN_DIRECTIVES = (".align", ".p2align", ".balign")
@@ -523,10 +537,13 @@ def assemble_statements(statements: List[Statement], base: int = 0) -> Program:
         op = stmt.op
         if op is None or op in _IGNORED_DIRECTIVES:
             continue
-        if op in (".text", ".data"):
+        if op in (".text", ".data") or op in _DATA_SECTION_DIRECTIVES:
             if stmt.operands:
                 raise AsmError(stmt.line, f"{op} takes no operands")
-            section = op[1:]
+            section = "text" if op == ".text" else "data"
+            continue
+        if op == ".section":
+            section = _section_for(stmt.operands[0].name, stmt.line)
             continue
         if op in _DATA_DIRECTIVES:
             if section != "data":
