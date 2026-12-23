@@ -169,3 +169,8 @@
 - Sets are letters from `iorw` in any order and case; an unknown letter, a missing operand, an offset or a number is an error. The bits go in pred [27:24] and succ [23:20] with fm = 0; `fence.tso` is the fixed word 0x8330000F.
 - The disassembler prints the sets (`fence w, r`) and `fence.tso`, and keeps plain `fence` for the default iorw, iorw and for words with an empty set or a non-zero fm that the assembler cannot produce. Execution is unchanged: all fences remain no-ops.
 - Tests are in `tests/test_fence.py`: encodings, error cases, assemble/disassemble round trips and execution.
+
+## 2026-12-22 (octal escapes, malformed strings)
+- String and character literals now accept octal escapes (`\101`, `\12`, `\0`), one to three digits as in GNU as, with the value wrapping to a byte. Previously only `\0` worked, and any other `\<digit>` was an unknown escape.
+- A string operand containing an unescaped quote is now an error. `.asciz "a" "b"` used to be accepted and emitted the bytes `a" "b`, silently producing the wrong data.
+- Tests are in `tests/test_string_escapes.py`.

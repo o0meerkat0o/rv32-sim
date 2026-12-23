@@ -95,7 +95,7 @@ _LOCAL_REF_RE = re.compile(r"([0-9]+)([fb])\Z")
 _INT_RE = re.compile(r"[+-]?(0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|[0-9][0-9_]*)\Z")
 _MEM_RE = re.compile(r"(.*)\(\s*([^()]*?)\s*\)\Z")
 _RELOC_RE = re.compile(r"%(hi|lo)\(\s*([^()]*?)\s*\)\Z")
-_SIMPLE_ESCAPES = {"n": 10, "t": 9, "r": 13, "0": 0, "\\": 92, '"': 34, "'": 39}
+_SIMPLE_ESCAPES = {"n": 10, "t": 9, "r": 13, "\\": 92, '"': 34, "'": 39}
 
 
 def strip_comment(text: str) -> str:
@@ -162,6 +162,19 @@ def split_operands(text: str, line: int = 0) -> List[str]:
     return parts
 
 
+def _has_unescaped_quote(body: str, quote: str) -> bool:
+    """True if ``body`` contains ``quote`` not preceded by a backslash escape."""
+    i = 0
+    while i < len(body):
+        if body[i] == "\\":
+            i += 2
+            continue
+        if body[i] == quote:
+            return True
+        i += 1
+    return False
+
+
 def _unescape(body: str, line: int) -> bytes:
     out = bytearray()
     i = 0
@@ -178,6 +191,12 @@ def _unescape(body: str, line: int) -> bytes:
         if esc in _SIMPLE_ESCAPES:
             out.append(_SIMPLE_ESCAPES[esc])
             i += 1
+        elif esc in "01234567":
+            # Up to three octal digits, as in GNU as; the value wraps to a byte.
+            match = re.match(r"[0-7]{1,3}", body[i:])
+            assert match is not None
+            out.append(int(match.group(), 8) & 0xFF)
+            i += len(match.group())
         elif esc == "x":
             digits = body[i + 1 : i + 3]
             if len(digits) != 2 or not re.fullmatch(r"[0-9a-fA-F]{2}", digits):
@@ -326,6 +345,8 @@ def parse_operand(text: str, line: int = 0) -> Operand:
     if text[0] == '"':
         if len(text) < 2 or text[-1] != '"':
             raise AsmError(line, "unterminated string literal")
+        if _has_unescaped_quote(text[1:-1], '"'):
+            raise AsmError(line, "unexpected text after string literal")
         return StringLiteral(_unescape(text[1:-1], line))
     if text[0] == "'":
         if len(text) < 3 or text[-1] != "'":
