@@ -37,8 +37,58 @@ def _disassemble_fence(word: int) -> str:
     return f"fence {_fence_set_name(pred)}, {_fence_set_name(succ)}"
 
 
-def disassemble(word: int, pc: int | None = None) -> str:
+def _pseudo_form(word: int, target_text: str | None = None) -> str | None:
+    """Return the pseudo-instruction spelling of a canonical instruction, if any."""
+    f = extract_fields(word)
+    rd, rs1, rs2 = reg_name(f.rd), reg_name(f.rs1), reg_name(f.rs2)
+    op = f.opcode
+    if op == 0x13:
+        if f.funct3 == 0:
+            if f.rd == 0 and f.rs1 == 0 and imm_i(word) == 0:
+                return "nop"
+            if imm_i(word) == 0:
+                return f"mv {rd}, {rs1}"
+            if f.rs1 == 0:
+                return f"li {rd}, {imm_i(word)}"
+        elif f.funct3 == 3 and imm_i(word) == 1:
+            return f"seqz {rd}, {rs1}"
+        elif f.funct3 == 4 and imm_i(word) == -1:
+            return f"not {rd}, {rs1}"
+    elif op == 0x33:
+        if f.funct3 == 0 and f.funct7 == 0x20 and f.rs1 == 0:
+            return f"neg {rd}, {rs2}"
+        if f.funct3 == 3 and f.funct7 == 0 and f.rs1 == 0:
+            return f"snez {rd}, {rs2}"
+        if f.funct3 == 2 and f.funct7 == 0 and f.rs2 == 0:
+            return f"sltz {rd}, {rs1}"
+        if f.funct3 == 2 and f.funct7 == 0 and f.rs1 == 0:
+            return f"sgtz {rd}, {rs2}"
+    elif op == 0x63 and target_text is not None:
+        if f.funct3 == 0 and f.rs2 == 0:
+            return f"beqz {rs1}, {target_text}"
+        if f.funct3 == 1 and f.rs2 == 0:
+            return f"bnez {rs1}, {target_text}"
+    elif op == 0x6F and target_text is not None:
+        if f.rd == 0:
+            return f"j {target_text}"
+        if f.rd == 1:
+            return f"jal {target_text}"
+    elif op == 0x67 and f.funct3 == 0 and imm_i(word) == 0:
+        if f.rd == 0 and f.rs1 == 1:
+            return "ret"
+        if f.rd == 0:
+            return f"jr {rs1}"
+        if f.rd == 1:
+            return f"jalr {rs1}"
+    return None
+
+
+def disassemble(word: int, pc: int | None = None, *, pseudo: bool = False) -> str:
     """Return assembly text for one instruction word.
+
+    With ``pseudo=True``, canonical forms are shown as the pseudo-instruction
+    that assembles to them (``nop``, ``mv``, ``li``, ``ret``, ``j``, ...).
+    The default keeps the base instruction spelling.
 
     Branch and jump offsets are shown as signed byte offsets; when pc is
     given, the absolute target is appended as a comment. Words that are not
@@ -54,6 +104,11 @@ def disassemble(word: int, pc: int | None = None) -> str:
         return f"{off} # {(pc + off) & 0xFFFFFFFF:#x}"
 
     text: str | None = None
+    if pseudo:
+        branch_off = imm_b(word) if op == 0x63 else imm_j(word) if op == 0x6F else None
+        text = _pseudo_form(word, target(branch_off) if branch_off is not None else None)
+        if text is not None:
+            return text
     if op == 0x33:
         name = _OP_REG.get((f.funct3, f.funct7))
         if name:

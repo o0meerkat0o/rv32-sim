@@ -244,3 +244,23 @@ def test_pipeline_predictor_option(src, capsys):
 def test_pipeline_rejects_unknown_predictor(src, capsys):
     with pytest.raises(SystemExit):
         main(["pipeline", src(LOOP_PROGRAM), "--predictor", "oracle"])
+
+
+def test_listing_pseudo_mode_and_default():
+    program = assemble("nop\nmv a0, a1\nj next\nnext: ret\n", base=0x100)
+    assert [line.split("  ", 1)[1] for line in listing(program)][:2] == [
+        "addi zero, zero, 0", "addi a0, a1, 0"]
+    assert [line.split("  ", 1)[1] for line in listing(program, pseudo=True)] == [
+        "nop", "mv a0, a1", "j 4 # 0x10c", "ret"]
+
+
+def test_assemble_pseudo_flag(src, capsys):
+    main(["assemble", src("li a0, 5\nret\n"), "--pseudo"])
+    out = capsys.readouterr().out.splitlines()
+    assert out[0].endswith("li a0, 5") and out[1].endswith("ret")
+
+
+def test_trace_pseudo_flag(src, capsys):
+    main(["trace", src("li a0, 3\nli a7, 93\necall\n"), "--pseudo"])
+    out = capsys.readouterr().out
+    assert "li a0, 3" in out and "addi" not in out

@@ -51,4 +51,5 @@ Work proceeds in small steps. Each step leaves the test suite passing.
 - [x] Architecture write-up in docs/
 - [x] Example programs (fibonacci, sorting, string routines)
 - [x] Packaging (pip-installable, `rv32` command, `--version`)
+- [x] Pseudo-instruction names in disassembly (`--pseudo`)
 - [ ] Tagged release

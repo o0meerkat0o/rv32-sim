@@ -174,3 +174,9 @@
 - String and character literals now accept octal escapes (`\101`, `\12`, `\0`), one to three digits as in GNU as, with the value wrapping to a byte. Previously only `\0` worked, and any other `\<digit>` was an unknown escape.
 - A string operand containing an unescaped quote is now an error. `.asciz "a" "b"` used to be accepted and emitted the bytes `a" "b`, silently producing the wrong data.
 - Tests are in `tests/test_string_escapes.py`.
+
+## 2026-12-23 (pseudo-instruction disassembly)
+- `disassemble(word, pc, pseudo=True)` now prints the pseudo-instruction that assembles to a canonical encoding: `nop`, `mv`, `li` (small immediates from x0), `not`, `neg`, `seqz`, `snez`, `sltz`, `sgtz`, `beqz`, `bnez`, `j`, `jal`, `jr`, `jalr` and `ret`. The default output is unchanged, since existing traces and tests rely on the base spelling.
+- Only exact canonical patterns are rewritten; forms with a non-zero offset or a different link register stay as base instructions. A write to x0 is still shown as a pseudo (`mv zero, a1`) because that is what the encoding means.
+- The CLI gains `--pseudo` on `assemble`, `run` and `trace`.
+- Tests are in `tests/test_disasm_pseudo.py` (including re-assembling the printed text to the same word) and `tests/test_cli.py`.

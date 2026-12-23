@@ -57,12 +57,12 @@ def _load(program: Program, memory_size: int) -> CPU:
     return cpu
 
 
-def listing(program: Program) -> List[str]:
+def listing(program: Program, pseudo: bool = False) -> List[str]:
     """One line per instruction: address, word, disassembly."""
     lines = []
     for n, word in enumerate(program.words):
         pc = program.base + 4 * n
-        lines.append(f"{pc:08x}: {word:08x}  {disassemble(word, pc)}")
+        lines.append(f"{pc:08x}: {word:08x}  {disassemble(word, pc, pseudo=pseudo)}")
     return lines
 
 
@@ -75,7 +75,8 @@ def _changes(before: List[int], cpu: CPU) -> str:
     return " ".join(parts)
 
 
-def _execute(cpu: CPU, max_steps: Optional[int], trace: Optional[TextIO]) -> int:
+def _execute(cpu: CPU, max_steps: Optional[int], trace: Optional[TextIO],
+             pseudo: bool = False) -> int:
     """Run to halt or the step limit; return instructions executed."""
     count = 0
     while not cpu.halted and (max_steps is None or count < max_steps):
@@ -85,7 +86,7 @@ def _execute(cpu: CPU, max_steps: Optional[int], trace: Optional[TextIO]) -> int
         cpu.step()
         count += 1
         if trace is not None:
-            line = f"{pc:08x}: {word:08x}  {disassemble(word, pc)}"
+            line = f"{pc:08x}: {word:08x}  {disassemble(word, pc, pseudo=pseudo)}"
             changed = _changes(before, cpu)
             if changed:
                 line += f"  ; {changed}"
@@ -112,7 +113,7 @@ def _cmd_assemble(args: argparse.Namespace) -> int:
         with open(args.output, "wb") as handle:
             handle.write(program.to_bytes())
     if args.listing or not args.output:
-        for line in listing(program):
+        for line in listing(program, pseudo=args.pseudo):
             print(line)
     return 0
 
@@ -122,7 +123,7 @@ def _cmd_run(args: argparse.Namespace, trace: bool = False) -> int:
     cpu = _load(program, args.memory)
     if args.stats:
         cpu.cycle_model = CycleModel()
-    count = _execute(cpu, args.max_steps, sys.stdout if trace else None)
+    count = _execute(cpu, args.max_steps, sys.stdout if trace else None, pseudo=args.pseudo)
     if not cpu.halted:
         print(f"step limit reached after {count} instructions", file=sys.stderr)
         return EXIT_TIMEOUT
@@ -182,6 +183,8 @@ def build_parser() -> argparse.ArgumentParser:
     asm.add_argument("-o", "--output", help="write the binary image here")
     asm.add_argument("--base", type=_int, default=0, help="load address (default 0)")
     asm.add_argument("--listing", action="store_true", help="print a listing even with -o")
+    asm.add_argument("--pseudo", action="store_true",
+                     help="show pseudo-instructions (nop, mv, li, ret, ...) in the listing")
     asm.set_defaults(func=_cmd_assemble)
 
     for name, func, text in (
@@ -198,6 +201,8 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--regs", action="store_true", help="dump registers after halting")
         p.add_argument("--stats", action="store_true",
                        help="print instruction and cycle counts (default timing model)")
+        p.add_argument("--pseudo", action="store_true",
+                       help="show pseudo-instructions (nop, mv, li, ret, ...) in the trace")
         p.set_defaults(func=func)
 
     pipe = sub.add_parser("pipeline", help="run a program on the five-stage pipeline model")
