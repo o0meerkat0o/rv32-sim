@@ -185,3 +185,8 @@
 - `.align`, `.p2align` and `.balign` in `.text` now pad with `nop`s up to the requested boundary, measured from the load address. Before, anything above 4 bytes was an error, which rejected compiler output such as `.align 4` before a loop or function.
 - Labels placed before the directive stay before the padding. Alignments of 4 or less add nothing; non-power-of-two `.balign` values and exponents above 12 are still errors.
 - The two older tests that expected an error for `.align 3` and `.balign 8` in text now check the padding. New tests are in `tests/test_text_align.py`.
+
+## 2026-12-24 (.fill directive)
+- Added `.fill REPEAT[, SIZE[, VALUE]]` to the data section. SIZE defaults to 1 and VALUE to 0; SIZE can be 0 to 8 bytes. The value is written little-endian, and for sizes above 4 it is zero-extended past the 32-bit value, as GNU as does.
+- Values are range-checked against the unit width (so `.fill 1, 1, 256` is an error and `-1` wraps to `0xff`), a VALUE may be a label or constant expression, and REPEAT * SIZE is capped at 16 MiB. `.fill` outside `.data` is an error like the other data directives.
+- Tests are in `tests/test_fill.py`.

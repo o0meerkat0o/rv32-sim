@@ -23,7 +23,7 @@ simple: ``li`` takes one word for values in the 12-bit range and two otherwise,
 
 Sections: ``.text`` (the default) holds instructions and is loaded at ``base``.
 ``.data`` holds ``.byte``, ``.half``, ``.word``, ``.ascii``, ``.asciz`` /
-``.string``, ``.space`` / ``.zero`` and ``.align`` (a power-of-two exponent).
+``.string``, ``.space`` / ``.zero``, ``.fill`` and ``.align`` (a power-of-two exponent).
 The data section is placed right after the text, rounded up to 4 bytes (or to
 the largest ``.align`` used in it), so ``la`` can reach data labels. ``.globl``
 and ``.global`` are accepted and ignored. In ``.text`` the alignment
@@ -466,7 +466,7 @@ def _section_for(name: str, line: int) -> str:
     raise AsmError(line, f"unsupported section {name!r}")
 
 _DATA_DIRECTIVES = (set(_INT_DIRECTIVES) | set(_STRING_DIRECTIVES)
-                    | {".space", ".skip", ".zero", ".align", ".p2align", ".balign"})
+                    | {".space", ".skip", ".zero", ".fill", ".align", ".p2align", ".balign"})
 _ALIGN_DIRECTIVES = (".align", ".p2align", ".balign")
 _MAX_ALIGN_BYTES = 1 << 12
 
@@ -499,6 +499,9 @@ def _directive_size(stmt: Statement, offset: int) -> int:
         return total
     if op in _SPACE_DIRECTIVES:
         return _space_operands(stmt)[0]
+    if op == ".fill":
+        repeat, size, _ = _fill_operands(stmt)
+        return repeat * size
     return -offset % _alignment_bytes(stmt)
 
 
@@ -515,6 +518,25 @@ def _space_operands(stmt: Statement) -> Tuple[int, int]:
         size_only = replace(stmt, operands=ops[:1])
         return _directive_count(size_only), fill.value & 0xFF
     return _directive_count(stmt), 0
+
+
+def _fill_operands(stmt: Statement) -> Tuple[int, int, Operand]:
+    """(repeat, size, value) of ``.fill REPEAT[, SIZE[, VALUE]]``.
+
+    SIZE defaults to 1 and VALUE to 0. SIZE is 0 to 8 bytes; the value is a
+    little-endian 32-bit quantity, zero-extended when SIZE is above 4.
+    """
+    ops = stmt.operands
+    if not 1 <= len(ops) <= 3:
+        raise AsmError(stmt.line, ".fill takes REPEAT[, SIZE[, VALUE]]")
+    repeat = _directive_count(replace(stmt, operands=ops[:1]))
+    size = 1
+    if len(ops) >= 2:
+        size = _directive_count(replace(stmt, operands=ops[1:2]), limit=8)
+    value = ops[2] if len(ops) == 3 else Immediate(0)
+    if repeat * size > 1 << 24:
+        raise AsmError(stmt.line, f".fill of {repeat * size} bytes is too large")
+    return repeat, size, value
 
 
 def _directive_count(stmt: Statement, limit: int = 1 << 24) -> int:
@@ -545,6 +567,15 @@ def _emit_directive(stmt: Statement, offset: int, symbols: Dict[str, int]) -> by
     if op in _SPACE_DIRECTIVES:
         size, fill = _space_operands(stmt)
         return bytes([fill]) * size
+    if op == ".fill":
+        repeat, size, item = _fill_operands(stmt)
+        value = ctx.value(item)
+        width = min(size, 4)
+        lo, hi = (-(1 << (8 * width - 1)), (1 << (8 * width)) - 1) if width else (0, 0)
+        if not lo <= value <= hi:
+            raise ctx.error(f".fill value {value} does not fit in {width} bytes")
+        unit = (value & ((1 << (8 * width)) - 1)).to_bytes(width, "little")
+        return (unit + bytes(size - width)) * repeat
     return bytes(_directive_size(stmt, offset))  # alignment
 
 
