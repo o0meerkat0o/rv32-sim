@@ -180,3 +180,8 @@
 - Only exact canonical patterns are rewritten; forms with a non-zero offset or a different link register stay as base instructions. A write to x0 is still shown as a pseudo (`mv zero, a1`) because that is what the encoding means.
 - The CLI gains `--pseudo` on `assemble`, `run` and `trace`.
 - Tests are in `tests/test_disasm_pseudo.py` (including re-assembling the printed text to the same word) and `tests/test_cli.py`.
+
+## 2026-12-23 (alignment in the text section)
+- `.align`, `.p2align` and `.balign` in `.text` now pad with `nop`s up to the requested boundary, measured from the load address. Before, anything above 4 bytes was an error, which rejected compiler output such as `.align 4` before a loop or function.
+- Labels placed before the directive stay before the padding. Alignments of 4 or less add nothing; non-power-of-two `.balign` values and exponents above 12 are still errors.
+- The two older tests that expected an error for `.align 3` and `.balign 8` in text now check the padding. New tests are in `tests/test_text_align.py`.

@@ -46,7 +46,7 @@ Parsing is separate from assembly so that syntax errors carry a line number (`As
 
 **Pass two** knows every symbol address and encodes each instruction. Branch and `jal` operands that are labels become `label - pc`; a numeric operand is taken as the raw byte offset. `%hi(x)` and `%lo(x)` split a value so that `lui` followed by `addi` rebuilds it; because `addi` sign-extends its immediate, `%hi` rounds up by 0x800 when bit 11 of the value is set.
 
-**Layout.** Text is loaded at `base`; the data section follows, rounded up to 4 bytes or to the largest `.align` used in it. `Program.to_bytes()` returns text, zero padding, then data, so the result can be loaded as one image. `.align n` means 2**n bytes, as in GNU as for RISC-V.
+**Layout.** Text is loaded at `base`; the data section follows, rounded up to 4 bytes or to the largest `.align` used in it. `Program.to_bytes()` returns text, zero padding, then data, so the result can be loaded as one image. `.align n` means 2**n bytes, as in GNU as for RISC-V. In `.text`, `.align`, `.p2align` and `.balign` pad with `nop`s up to the boundary (relative to the load address), up to 4096 bytes.
 
 **Range checks.** Immediates, branch offsets and data directives are range-checked with line-numbered errors. Branch and jump offsets must also be even, and data values are accepted over the union of the signed and unsigned ranges of their width (`.byte` takes -128 to 255).
 

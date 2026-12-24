@@ -179,8 +179,7 @@ def test_error_line_numbers_for_directives():
 
 def test_text_align_up_to_four_is_noop():
     assert len(assemble(".align 2\nnop").words) == 1
-    with pytest.raises(AsmError):
-        assemble(".align 3\nnop")
+    assert len(assemble("nop\n.align 3\nnop").words) == 3
 
 
 def test_program_reads_its_own_data_on_the_cpu():
@@ -236,8 +235,7 @@ def test_balign_moves_data_base():
 def test_balign_in_text_up_to_four_is_noop():
     assert len(assemble(".balign 4\nnop").words) == 1
     assert len(assemble(".p2align 2\nnop").words) == 1
-    with pytest.raises(AsmError):
-        assemble(".balign 8\nnop")
+    assert len(assemble("nop\n.balign 8\nnop").words) == 3
 
 
 @pytest.mark.parametrize("src", [

@@ -26,7 +26,8 @@ Sections: ``.text`` (the default) holds instructions and is loaded at ``base``.
 ``.string``, ``.space`` / ``.zero`` and ``.align`` (a power-of-two exponent).
 The data section is placed right after the text, rounded up to 4 bytes (or to
 the largest ``.align`` used in it), so ``la`` can reach data labels. ``.globl``
-and ``.global`` are accepted and ignored.
+and ``.global`` are accepted and ignored. In ``.text`` the alignment
+directives pad with ``nop`` instructions.
 
 ``.equ NAME, value`` (or ``.set``) defines a numeric constant, usable in any
 operand after its definition. It is substituted at parse time and takes no space.
@@ -585,8 +586,16 @@ def assemble_statements(statements: List[Statement], base: int = 0) -> Program:
             continue
         if op in _DATA_DIRECTIVES:
             if section != "data":
-                if op in _ALIGN_DIRECTIVES and _alignment_bytes(stmt, limit=4) <= 4:
-                    continue  # instructions are already 4-byte aligned
+                if op in _ALIGN_DIRECTIVES:
+                    # Pad code with nops up to the requested boundary; the
+                    # base and every instruction are 4-byte aligned, so
+                    # alignments of 4 or less need nothing.
+                    gap = -(base + text_size) % _alignment_bytes(stmt)
+                    for _ in range(gap // 4):
+                        text_items.append((Statement(stmt.line, [], "addi", [_ZERO, _ZERO, Immediate(0)]),
+                                           base + text_size))
+                        text_size += 4
+                    continue
                 raise AsmError(stmt.line, f"{op} is only allowed in the .data section")
             if op in _ALIGN_DIRECTIVES:
                 data_align = max(data_align, _alignment_bytes(stmt))
