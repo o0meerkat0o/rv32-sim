@@ -190,3 +190,8 @@
 - Added `.fill REPEAT[, SIZE[, VALUE]]` to the data section. SIZE defaults to 1 and VALUE to 0; SIZE can be 0 to 8 bytes. The value is written little-endian, and for sizes above 4 it is zero-extended past the 32-bit value, as GNU as does.
 - Values are range-checked against the unit width (so `.fill 1, 1, 256` is an error and `-1` wraps to `0xff`), a VALUE may be a label or constant expression, and REPEAT * SIZE is capped at 16 MiB. `.fill` outside `.data` is an error like the other data directives.
 - Tests are in `tests/test_fill.py`.
+
+## 2026-12-24 (instruction fetch alignment)
+- `CPU.step` now raises `InstructionAddressMisaligned` when the pc is not 4-byte aligned, before any fetch. Previously a CPU constructed with, say, `pc=2` fetched an unaligned word and executed it, even though branch and jump targets were already checked. Without the C extension all instructions are 4-byte aligned, so the fault is the correct behaviour.
+- The check comes before the memory range check, and a faulting step changes no state and counts no instruction. The pipeline model propagates the fault unchanged.
+- Tests are in `tests/test_fetch_alignment.py`.

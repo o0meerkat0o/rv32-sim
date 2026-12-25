@@ -44,7 +44,7 @@ SYS_EXIT = 93
 
 
 class InstructionAddressMisaligned(Exception):
-    """Raised when a taken branch or jump targets a non-4-byte-aligned address."""
+    """Raised when the pc, or a taken branch or jump target, is not 4-byte aligned."""
 
     def __init__(self, target: int, pc: int) -> None:
         super().__init__(f"misaligned jump target {target:#010x} at pc={pc:#x}")
@@ -149,6 +149,10 @@ class CPU:
         """
         if self.halted:
             raise Halted()
+        if self.pc & 3:
+            # Without the C extension every instruction is 4-byte aligned, so
+            # a misaligned pc faults before anything is fetched.
+            raise InstructionAddressMisaligned(self.pc, self.pc)
         word = self.memory.load(self.pc, 4)
         f = extract_fields(word)
         next_pc = (self.pc + 4) & MASK32
