@@ -195,3 +195,8 @@
 - `CPU.step` now raises `InstructionAddressMisaligned` when the pc is not 4-byte aligned, before any fetch. Previously a CPU constructed with, say, `pc=2` fetched an unaligned word and executed it, even though branch and jump targets were already checked. Without the C extension all instructions are 4-byte aligned, so the fault is the correct behaviour.
 - The check comes before the memory range check, and a faulting step changes no state and counts no instruction. The pipeline model propagates the fault unchanged.
 - Tests are in `tests/test_fetch_alignment.py`.
+
+## 2026-12-26 (memory API)
+- `Memory` now has type hints, and a `read_bytes(addr, n)` method that returns a copy of a byte range with the same bounds check as the other accessors. It is the counterpart of `load_bytes` and lets callers inspect memory without reaching into `data`.
+- Constructing a memory of zero, negative or more than 2^32 bytes is now a `ValueError`; before, a non-positive size produced a memory that rejected every access, and a size beyond the 32-bit address space could never be fully addressed.
+- Tests are in `tests/test_memory.py`.

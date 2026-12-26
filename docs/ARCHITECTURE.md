@@ -11,7 +11,7 @@ rv32-sim is a small toolchain: an assembler that turns RV32I source into machine
 | `rv32/decode.py` | Field extraction and the five immediate decoders (`imm_i`, `imm_s`, `imm_b`, `imm_u`, `imm_j`). Shared by the CPU, the disassembler and the pipeline model. |
 | `rv32/disasm.py` | Turns a 32-bit word back into assembly text, used by listings and traces. |
 | `rv32/regfile.py` | 32 registers of 32 bits; x0 is hardwired to zero. Also holds the ABI register names. |
-| `rv32/memory.py` | Flat, byte-addressable, little-endian memory with bounds checking. |
+| `rv32/memory.py` | Flat, byte-addressable, little-endian memory with bounds checking and `load`, `store`, `load_bytes` and `read_bytes` accessors. |
 | `rv32/cpu.py` | Architectural state and `CPU.step`, which fetches, decodes and executes one instruction. |
 | `rv32/timing.py` | Single-cycle cost model: instruction classes, per-class cycle counts, `Stats` and CPI. |
 | `rv32/pipeline.py` | Trace-driven five-stage pipeline model: hazards, forwarding, branch prediction, diagram output. |

@@ -42,3 +42,39 @@ def test_load_bytes():
     m = Memory(16)
     m.load_bytes(4, b"\x01\x02\x03\x04")
     assert m.load(4, 4) == 0x04030201
+
+
+def test_read_bytes_round_trips_load_bytes():
+    m = Memory(16)
+    m.load_bytes(2, b"\xde\xad\xbe\xef")
+    assert m.read_bytes(2, 4) == b"\xde\xad\xbe\xef"
+    assert m.read_bytes(0, 2) == b"\x00\x00"
+    assert m.read_bytes(5, 0) == b""
+
+
+def test_read_bytes_is_a_copy():
+    m = Memory(8)
+    blob = m.read_bytes(0, 4)
+    m.store(0, 4, 0xFFFFFFFF)
+    assert blob == b"\x00\x00\x00\x00"
+
+
+def test_read_bytes_bounds():
+    m = Memory(8)
+    assert m.read_bytes(4, 4) == b"\x00" * 4  # exactly reaches the end
+    with pytest.raises(MemoryError_):
+        m.read_bytes(5, 4)
+    with pytest.raises(MemoryError_):
+        m.read_bytes(-1, 1)
+
+
+def test_access_ending_at_last_byte_is_allowed():
+    m = Memory(8)
+    m.store(4, 4, 0xAABBCCDD)
+    assert m.load(7, 1) == 0xAA
+
+
+@pytest.mark.parametrize("size", [0, -4, (1 << 32) + 1])
+def test_invalid_size_rejected(size):
+    with pytest.raises(ValueError):
+        Memory(size)
