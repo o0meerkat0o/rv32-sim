@@ -36,10 +36,10 @@ def test_ebreak_halts_without_exit_code():
 
 def test_unknown_syscall_raises_and_does_not_halt():
     cpu = load_program([e.ECALL])
-    cpu.regs.write(17, 64)
+    cpu.regs.write(17, 1234)
     with pytest.raises(UnsupportedSyscall) as exc:
         cpu.step()
-    assert exc.value.number == 64 and not cpu.halted and cpu.pc == 0
+    assert exc.value.number == 1234 and not cpu.halted and cpu.pc == 0
 
 
 def test_step_after_halt_raises():

@@ -200,3 +200,9 @@
 - `Memory` now has type hints, and a `read_bytes(addr, n)` method that returns a copy of a byte range with the same bounds check as the other accessors. It is the counterpart of `load_bytes` and lets callers inspect memory without reaching into `data`.
 - Constructing a memory of zero, negative or more than 2^32 bytes is now a `ValueError`; before, a non-positive size produced a memory that rejected every access, and a size beyond the 32-bit address space could never be fully addressed.
 - Tests are in `tests/test_memory.py`.
+
+## 2026-12-29 (write syscall)
+- `ECALL` with `a7 == 64` now implements `write(fd, buf, count)` so programs can print. Bytes for fd 1 and fd 2 are collected in `CPU.output`; `a0` receives the count, or `-9` (EBADF) for any other fd. The CPU keeps running after the call.
+- The buffer is read before anything is stored, so an out-of-range range raises the memory error and leaves no partial output. A faulting call retires nothing.
+- `run`, `trace` and `pipeline` print the collected output (stdout and stderr) after execution finishes, so it does not interleave with trace lines.
+- The old unsupported-syscall test used number 64; it now uses 1234. New tests are in `tests/test_sys_write.py`.

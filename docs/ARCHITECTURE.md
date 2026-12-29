@@ -60,7 +60,7 @@ Parsing is separate from assembly so that syntax errors carry a line number (`As
 - **Alignment.** Loads and stores must be naturally aligned (`MisalignedAccess`), and taken branches and jumps must target a 4-byte-aligned address (`InstructionAddressMisaligned`). `jalr` clears bit 0 of the target before the check, as the specification requires. Out-of-range addresses raise the memory error.
 - **Faults are precise.** A faulting instruction changes no architectural state and is not counted in the statistics.
 - **FENCE.** `FENCE` (opcode `0x0F`, funct3 0) retires as a no-op: there is one hart and memory is in order. Its fm/pred/succ bits and reserved rd/rs1 fields are ignored. `FENCE.I` (funct3 1) is Zifencei, not RV32I, and stays illegal. The assembler accepts a bare `fence` (iorw, iorw), `fence pred, succ` with letters from `iorw`, and `fence.tso`.
-- **Halting.** `ECALL` with `a7 == 93` stores `a0` as the exit code and halts; `EBREAK` halts with no exit code. In both cases pc is left pointing at the halting instruction. Any other syscall number raises `UnsupportedSyscall`. Stepping a halted CPU raises `Halted`.
+- **Halting.** `ECALL` with `a7 == 93` stores `a0` as the exit code and halts; `EBREAK` halts with no exit code. In both cases pc is left pointing at the halting instruction. `ECALL` with `a7 == 64` is `write(fd, buf, count)`: it appends the bytes to `CPU.output[fd]` (fd 1 is stdout, fd 2 is stderr), returns the count in `a0` (or `-EBADF` for another fd) and does not halt; an out-of-range buffer faults before any byte is stored. The CLI prints the buffers after the run. Any other syscall number raises `UnsupportedSyscall`. Stepping a halted CPU raises `Halted`.
 
 ## Timing models
 
@@ -88,5 +88,5 @@ Timing is deliberately separate from execution. The functional CPU is the single
 ## Known gaps
 
 - The official `riscv-tests` rv32ui programs are not run yet; they need a toolchain that CI does not have. `tests/test_rv32ui_style.py` covers the same ground with self-checking programs written in this repo's assembler.
-- There are no CSRs, no privilege modes and no interrupts. `ECALL` is a host call for exit only.
+- There are no CSRs, no privilege modes and no interrupts. `ECALL` is a host call for exit and write only.
 - The pipeline model has no caches and assumes separate instruction and data memories.

@@ -41,6 +41,12 @@ class UnsupportedSyscall(Exception):
 
 # ECALL with a7 == SYS_EXIT halts the CPU; a0 is the exit code.
 SYS_EXIT = 93
+# ECALL with a7 == SYS_WRITE is write(fd, buf, count): a0 = fd, a1 = address,
+# a2 = byte count. It returns the count in a0, or -EBADF for an unknown fd.
+SYS_WRITE = 64
+FD_STDOUT = 1
+FD_STDERR = 2
+_EBADF = 9
 
 
 class InstructionAddressMisaligned(Exception):
@@ -128,6 +134,8 @@ class CPU:
         self.pc = pc
         self.halted = False
         self.exit_code: int | None = None  # set by ECALL exit; None after EBREAK
+        # Bytes written by the write syscall, keyed by file descriptor.
+        self.output: dict[int, bytearray] = {FD_STDOUT: bytearray(), FD_STDERR: bytearray()}
 
     @staticmethod
     def _check_alignment(addr: int, size: int) -> None:
@@ -227,6 +235,11 @@ class CPU:
         elif op == 0x73:  # SYSTEM: only ECALL and EBREAK exist in base RV32I
             if word == 0x00000073:
                 number = self.regs.read(17)
+                if number == SYS_WRITE:
+                    self._sys_write()
+                    self.pc = next_pc
+                    self._retire(op, False)
+                    return
                 if number != SYS_EXIT:
                     raise UnsupportedSyscall(number, self.pc)
                 self.exit_code = self.regs.read(10)
@@ -242,6 +255,19 @@ class CPU:
 
         self.pc = next_pc
         self._retire(op, branch_taken)
+
+    def _sys_write(self) -> None:
+        """Handle ECALL write: append memory bytes to the fd's buffer, return count in a0."""
+        fd = self.regs.read(10)
+        addr = self.regs.read(11)
+        count = self.regs.read(12)
+        if fd not in self.output:
+            self.regs.write(10, -_EBADF)
+            return
+        # Read first so an out-of-range buffer faults without partial output.
+        data = self.memory.read_bytes(addr, count)
+        self.output[fd].extend(data)
+        self.regs.write(10, count)
 
     def _retire(self, opcode: int, branch_taken: bool) -> None:
         """Account one successfully executed instruction; faults are never counted."""

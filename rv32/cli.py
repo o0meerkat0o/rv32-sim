@@ -11,6 +11,8 @@ from .asm_parse import AsmError
 from .assembler import Program, assemble
 from .cpu import (
     CPU,
+    FD_STDERR,
+    FD_STDOUT,
     Halted,
     IllegalInstruction,
     InstructionAddressMisaligned,
@@ -118,12 +120,23 @@ def _cmd_assemble(args: argparse.Namespace) -> int:
     return 0
 
 
+def _flush_output(cpu: CPU) -> None:
+    """Emit bytes the program wrote with the write syscall to stdout and stderr."""
+    for fd, stream in ((FD_STDOUT, sys.stdout), (FD_STDERR, sys.stderr)):
+        data = cpu.output[fd]
+        if data:
+            stream.write(data.decode("utf-8", errors="replace"))
+            stream.flush()
+            data.clear()
+
+
 def _cmd_run(args: argparse.Namespace, trace: bool = False) -> int:
     program = assemble(_read_source(args.source), base=args.base)
     cpu = _load(program, args.memory)
     if args.stats:
         cpu.cycle_model = CycleModel()
     count = _execute(cpu, args.max_steps, sys.stdout if trace else None, pseudo=args.pseudo)
+    _flush_output(cpu)
     if not cpu.halted:
         print(f"step limit reached after {count} instructions", file=sys.stderr)
         return EXIT_TIMEOUT
@@ -156,6 +169,7 @@ def _cmd_pipeline(args: argparse.Namespace) -> int:
     cpu = _load(program, args.memory)
     config = PipelineConfig(forwarding=not args.no_forwarding, predictor=args.predictor)
     result = simulate(cpu, config, max_steps=args.max_steps)
+    _flush_output(cpu)
     if not cpu.halted:
         print(f"step limit reached after {result.instructions} instructions", file=sys.stderr)
         return EXIT_TIMEOUT
