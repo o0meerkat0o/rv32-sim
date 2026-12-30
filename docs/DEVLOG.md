@@ -206,3 +206,9 @@
 - The buffer is read before anything is stored, so an out-of-range range raises the memory error and leaves no partial output. A faulting call retires nothing.
 - `run`, `trace` and `pipeline` print the collected output (stdout and stderr) after execution finishes, so it does not interleave with trace lines.
 - The old unsupported-syscall test used number 64; it now uses 1234. New tests are in `tests/test_sys_write.py`.
+
+## 2026-12-30 (read syscall)
+- `ECALL` with `a7 == 63` now implements `read(fd, buf, count)` for fd 0. `CPU` takes an optional `stdin` byte string; each call copies up to `count` unread bytes to `buf` and returns the number copied in `a0`. At end of input it returns 0, and any other fd returns `-9` (EBADF). The CPU keeps running after the call.
+- The buffer is written before input is consumed, so an out-of-range buffer raises the memory error without losing input, and a faulting call retires nothing.
+- `run`, `trace` and `pipeline` gain `--stdin FILE` to supply the input; without it the program sees an empty stdin.
+- Tests are in `tests/test_sys_read.py` and `tests/test_cli.py`.

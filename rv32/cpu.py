@@ -47,6 +47,11 @@ SYS_WRITE = 64
 FD_STDOUT = 1
 FD_STDERR = 2
 _EBADF = 9
+# ECALL with a7 == SYS_READ is read(fd, buf, count): a0 = fd, a1 = address,
+# a2 = maximum byte count. Only fd 0 (stdin) is readable. It returns the number
+# of bytes copied (0 at end of input) in a0, or -EBADF for any other fd.
+SYS_READ = 63
+FD_STDIN = 0
 
 
 class InstructionAddressMisaligned(Exception):
@@ -126,6 +131,7 @@ class CPU:
         memory: Memory | None = None,
         pc: int = 0,
         cycle_model: CycleModel | None = None,
+        stdin: bytes = b"",
     ) -> None:
         self.cycle_model = cycle_model if cycle_model is not None else UNIT_MODEL
         self.stats = Stats()
@@ -134,6 +140,9 @@ class CPU:
         self.pc = pc
         self.halted = False
         self.exit_code: int | None = None  # set by ECALL exit; None after EBREAK
+        # Input for the read syscall and how much of it has been consumed.
+        self.stdin = bytes(stdin)
+        self.stdin_pos = 0
         # Bytes written by the write syscall, keyed by file descriptor.
         self.output: dict[int, bytearray] = {FD_STDOUT: bytearray(), FD_STDERR: bytearray()}
 
@@ -240,6 +249,11 @@ class CPU:
                     self.pc = next_pc
                     self._retire(op, False)
                     return
+                if number == SYS_READ:
+                    self._sys_read()
+                    self.pc = next_pc
+                    self._retire(op, False)
+                    return
                 if number != SYS_EXIT:
                     raise UnsupportedSyscall(number, self.pc)
                 self.exit_code = self.regs.read(10)
@@ -268,6 +282,20 @@ class CPU:
         data = self.memory.read_bytes(addr, count)
         self.output[fd].extend(data)
         self.regs.write(10, count)
+
+    def _sys_read(self) -> None:
+        """Handle ECALL read: copy pending stdin bytes to memory, return the count in a0."""
+        fd = self.regs.read(10)
+        addr = self.regs.read(11)
+        count = self.regs.read(12)
+        if fd != FD_STDIN:
+            self.regs.write(10, -_EBADF)
+            return
+        data = self.stdin[self.stdin_pos:self.stdin_pos + count]
+        # Store first so an out-of-range buffer faults without consuming input.
+        self.memory.load_bytes(addr, data)
+        self.stdin_pos += len(data)
+        self.regs.write(10, len(data))
 
     def _retire(self, opcode: int, branch_taken: bool) -> None:
         """Account one successfully executed instruction; faults are never counted."""
