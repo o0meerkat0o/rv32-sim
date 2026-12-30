@@ -264,3 +264,35 @@ def test_trace_pseudo_flag(src, capsys):
     main(["trace", src("li a0, 3\nli a7, 93\necall\n"), "--pseudo"])
     out = capsys.readouterr().out
     assert "li a0, 3" in out and "addi" not in out
+
+
+ECHO_PROGRAM = """\
+  li a7, 63
+  li a0, 0
+  la a1, buf
+  li a2, 16
+  ecall
+  mv a2, a0
+  li a7, 64
+  li a0, 1
+  la a1, buf
+  ecall
+  li a0, 0
+  li a7, 93
+  ecall
+.data
+buf: .space 16
+"""
+
+
+@pytest.mark.parametrize("command", ["run", "trace", "pipeline"])
+def test_stdin_file_is_served_to_read_syscall(src, tmp_path, capfd, command):
+    data = tmp_path / "input.txt"
+    data.write_bytes(b"echo me")
+    assert main([command, src(ECHO_PROGRAM), "--stdin", str(data)]) == 0
+    assert "echo me" in capfd.readouterr().out
+
+
+def test_run_without_stdin_reads_end_of_input(src, capfd):
+    assert main(["run", src(ECHO_PROGRAM)]) == 0
+    assert capfd.readouterr().out == ""

@@ -47,14 +47,23 @@ def _read_source(path: str) -> str:
         return handle.read()
 
 
-def _load(program: Program, memory_size: int) -> CPU:
+def _read_stdin_file(path: Optional[str]) -> bytes:
+    """Bytes for the program's stdin: the named file, or nothing."""
+    if path is None:
+        return b""
+    with open(path, "rb") as handle:
+        return handle.read()
+
+
+def _load(program: Program, memory_size: int, stdin: bytes = b"") -> CPU:
     """Build a CPU with the program loaded at its base address.
 
-    pc starts at the program base and sp (x2) at the top of memory.
+    pc starts at the program base and sp (x2) at the top of memory. `stdin`
+    is the input served to the read syscall.
     """
     memory = Memory(memory_size)
     memory.load_bytes(program.base, program.to_bytes())
-    cpu = CPU(memory, pc=program.base)
+    cpu = CPU(memory, pc=program.base, stdin=stdin)
     cpu.regs.write(2, memory_size)
     return cpu
 
@@ -132,7 +141,7 @@ def _flush_output(cpu: CPU) -> None:
 
 def _cmd_run(args: argparse.Namespace, trace: bool = False) -> int:
     program = assemble(_read_source(args.source), base=args.base)
-    cpu = _load(program, args.memory)
+    cpu = _load(program, args.memory, _read_stdin_file(args.stdin))
     if args.stats:
         cpu.cycle_model = CycleModel()
     count = _execute(cpu, args.max_steps, sys.stdout if trace else None, pseudo=args.pseudo)
@@ -166,7 +175,7 @@ def format_pipeline(result: PipelineResult) -> List[str]:
 
 def _cmd_pipeline(args: argparse.Namespace) -> int:
     program = assemble(_read_source(args.source), base=args.base)
-    cpu = _load(program, args.memory)
+    cpu = _load(program, args.memory, _read_stdin_file(args.stdin))
     config = PipelineConfig(forwarding=not args.no_forwarding, predictor=args.predictor)
     result = simulate(cpu, config, max_steps=args.max_steps)
     _flush_output(cpu)
@@ -212,6 +221,8 @@ def build_parser() -> argparse.ArgumentParser:
                        help="instruction limit (default 1000000)")
         p.add_argument("--memory", type=_int, default=DEFAULT_MEMORY,
                        help="memory size in bytes (default 1 MiB)")
+        p.add_argument("--stdin", metavar="FILE",
+                       help="file served to the program's read syscall (default: empty)")
         p.add_argument("--regs", action="store_true", help="dump registers after halting")
         p.add_argument("--stats", action="store_true",
                        help="print instruction and cycle counts (default timing model)")
@@ -226,6 +237,8 @@ def build_parser() -> argparse.ArgumentParser:
                       help="instruction limit (default 1000000)")
     pipe.add_argument("--memory", type=_int, default=DEFAULT_MEMORY,
                       help="memory size in bytes (default 1 MiB)")
+    pipe.add_argument("--stdin", metavar="FILE",
+                        help="file served to the program's read syscall (default: empty)")
     pipe.add_argument("--no-forwarding", action="store_true",
                       help="disable bypassing; consumers wait for write-back")
     pipe.add_argument("--predictor", choices=PREDICTORS, default="not-taken",
