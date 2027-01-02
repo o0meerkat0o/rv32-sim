@@ -220,3 +220,8 @@
 ## 2027-01-02 (exit_group)
 - `ECALL` with `a7 == 94` (exit_group) now halts the CPU exactly like exit (93), with `a0` as the exit code. C runtimes on Linux end programs with exit_group, so programs built that way previously stopped with `UnsupportedSyscall`.
 - Neighbouring numbers (92, 95) are still unsupported and fault without changing state. Tests are in `tests/test_sys_exit_group.py`.
+
+## 2027-01-02 (brk)
+- `ECALL` with `a7 == 214` now implements `brk(addr)` with Linux semantics, so programs that grow a heap no longer stop with `UnsupportedSyscall`. `CPU` takes a `heap_start` (default 0) and keeps the current break in `CPU.brk`. A request inside `[heap_start, memory size]` moves the break; anything else, including 0 and addresses past the end of memory, leaves it unchanged. Either way `a0` receives the current break and the CPU keeps running.
+- The CLI sets `heap_start` to the end of the loaded image. The break is not bounded by the stack, and memory is not zeroed when it moves.
+- Tests are in `tests/test_sys_brk.py`.

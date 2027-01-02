@@ -54,6 +54,11 @@ _EBADF = 9
 # of bytes copied (0 at end of input) in a0, or -EBADF for any other fd.
 SYS_READ = 63
 FD_STDIN = 0
+# ECALL with a7 == SYS_BRK is brk(addr), Linux style: a0 = requested program
+# break, or 0 to query. It returns the (possibly unchanged) break in a0; a
+# request below the heap start or beyond the end of memory is refused by
+# returning the current break. Nothing is zeroed when the break moves.
+SYS_BRK = 214
 
 
 class InstructionAddressMisaligned(Exception):
@@ -134,6 +139,7 @@ class CPU:
         pc: int = 0,
         cycle_model: CycleModel | None = None,
         stdin: bytes = b"",
+        heap_start: int = 0,
     ) -> None:
         self.cycle_model = cycle_model if cycle_model is not None else UNIT_MODEL
         self.stats = Stats()
@@ -145,6 +151,9 @@ class CPU:
         # Input for the read syscall and how much of it has been consumed.
         self.stdin = bytes(stdin)
         self.stdin_pos = 0
+        # Program break for the brk syscall; it never moves below heap_start.
+        self.heap_start = heap_start
+        self.brk = heap_start
         # Bytes written by the write syscall, keyed by file descriptor.
         self.output: dict[int, bytearray] = {FD_STDOUT: bytearray(), FD_STDERR: bytearray()}
 
@@ -256,6 +265,11 @@ class CPU:
                     self.pc = next_pc
                     self._retire(op, False)
                     return
+                if number == SYS_BRK:
+                    self._sys_brk()
+                    self.pc = next_pc
+                    self._retire(op, False)
+                    return
                 if number not in (SYS_EXIT, SYS_EXIT_GROUP):
                     raise UnsupportedSyscall(number, self.pc)
                 self.exit_code = self.regs.read(10)
@@ -284,6 +298,13 @@ class CPU:
         data = self.memory.read_bytes(addr, count)
         self.output[fd].extend(data)
         self.regs.write(10, count)
+
+    def _sys_brk(self) -> None:
+        """Handle ECALL brk: move the program break if the request is valid, return it in a0."""
+        requested = self.regs.read(10)
+        if self.heap_start <= requested <= self.memory.size:
+            self.brk = requested
+        self.regs.write(10, self.brk)
 
     def _sys_read(self) -> None:
         """Handle ECALL read: copy pending stdin bytes to memory, return the count in a0."""

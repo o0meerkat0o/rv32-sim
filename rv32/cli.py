@@ -63,7 +63,8 @@ def _load(program: Program, memory_size: int, stdin: bytes = b"") -> CPU:
     """
     memory = Memory(memory_size)
     memory.load_bytes(program.base, program.to_bytes())
-    cpu = CPU(memory, pc=program.base, stdin=stdin)
+    image_end = program.base + len(program.to_bytes())
+    cpu = CPU(memory, pc=program.base, stdin=stdin, heap_start=image_end)
     cpu.regs.write(2, memory_size)
     return cpu
 
