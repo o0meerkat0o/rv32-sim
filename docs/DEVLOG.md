@@ -212,3 +212,7 @@
 - The buffer is written before input is consumed, so an out-of-range buffer raises the memory error without losing input, and a faulting call retires nothing.
 - `run`, `trace` and `pipeline` gain `--stdin FILE` to supply the input; without it the program sees an empty stdin.
 - Tests are in `tests/test_sys_read.py` and `tests/test_cli.py`.
+
+## 2027-01-01 (syscall examples)
+- Added `examples/hello.s` (prints a greeting with the write syscall) and `examples/upper.s` (reads stdin until end of input, upper-cases ASCII letters, writes them to stdout). Together they exercise both console syscalls end to end, including reads that return fewer bytes than requested and inputs longer than the 64-byte buffer.
+- `upper.s` is checked against a Python reference for empty input, mixed case, bytes just outside `a`-`z`, non-ASCII bytes and inputs of exactly one buffer and several buffers. Tests are in `tests/test_examples.py`.

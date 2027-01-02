@@ -111,3 +111,27 @@ def test_strcmp_treats_bytes_as_unsigned():
     # lbu, not lb: a byte >= 0x80 compares greater than ASCII
     cpu, sym = _run_strings_with("a", "\\xe9", "x")
     assert cpu.memory.load(sym["order"], 4, signed=True) == 0x61 - 0xE9
+
+
+def run_with_stdin(name: str, stdin: bytes) -> CPU:
+    program = assemble((EXAMPLES / name).read_text())
+    cpu = _load(program, MEM, stdin)
+    _execute(cpu, 100_000, None)
+    assert cpu.halted and cpu.exit_code == 0
+    return cpu
+
+
+def test_hello_writes_greeting_to_stdout():
+    cpu = run_with_stdin("hello.s", b"")
+    assert bytes(cpu.output[1]) == b"Hello, RISC-V!\n"
+    assert bytes(cpu.output[2]) == b""
+
+
+@pytest.mark.parametrize(
+    "text",
+    [b"", b"hello, world\n", b"MiXeD 123 `{@[\n", b"\x00\xff\xe1abc", b"a" * 64, b"z" * 200],
+)
+def test_upper_matches_reference(text):
+    cpu = run_with_stdin("upper.s", text)
+    expected = bytes(c - 32 if 97 <= c <= 122 else c for c in text)
+    assert bytes(cpu.output[1]) == expected

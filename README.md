@@ -12,7 +12,7 @@ Early development. See [ROADMAP.md](ROADMAP.md) for what is done and what is nex
 
 - `rv32/` the library (register file, memory, decoder, CPU, assembler)
 - `tests/` pytest test suite
-- `examples/` sample assembly programs (Fibonacci table, bubble sort, string routines)
+- `examples/` sample assembly programs (Fibonacci table, bubble sort, string routines, hello world and an upper-casing stdin filter using the write and read syscalls)
 - `docs/` the [architecture note](docs/ARCHITECTURE.md) and the dev log
 
 ## Installation
