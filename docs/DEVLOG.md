@@ -216,3 +216,7 @@
 ## 2027-01-01 (syscall examples)
 - Added `examples/hello.s` (prints a greeting with the write syscall) and `examples/upper.s` (reads stdin until end of input, upper-cases ASCII letters, writes them to stdout). Together they exercise both console syscalls end to end, including reads that return fewer bytes than requested and inputs longer than the 64-byte buffer.
 - `upper.s` is checked against a Python reference for empty input, mixed case, bytes just outside `a`-`z`, non-ASCII bytes and inputs of exactly one buffer and several buffers. Tests are in `tests/test_examples.py`.
+
+## 2027-01-02 (exit_group)
+- `ECALL` with `a7 == 94` (exit_group) now halts the CPU exactly like exit (93), with `a0` as the exit code. C runtimes on Linux end programs with exit_group, so programs built that way previously stopped with `UnsupportedSyscall`.
+- Neighbouring numbers (92, 95) are still unsupported and fault without changing state. Tests are in `tests/test_sys_exit_group.py`.

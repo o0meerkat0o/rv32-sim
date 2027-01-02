@@ -41,6 +41,8 @@ class UnsupportedSyscall(Exception):
 
 # ECALL with a7 == SYS_EXIT halts the CPU; a0 is the exit code.
 SYS_EXIT = 93
+# exit_group (a7 == 94) is what C runtimes call on Linux; here it behaves as exit.
+SYS_EXIT_GROUP = 94
 # ECALL with a7 == SYS_WRITE is write(fd, buf, count): a0 = fd, a1 = address,
 # a2 = byte count. It returns the count in a0, or -EBADF for an unknown fd.
 SYS_WRITE = 64
@@ -254,7 +256,7 @@ class CPU:
                     self.pc = next_pc
                     self._retire(op, False)
                     return
-                if number != SYS_EXIT:
+                if number not in (SYS_EXIT, SYS_EXIT_GROUP):
                     raise UnsupportedSyscall(number, self.pc)
                 self.exit_code = self.regs.read(10)
             elif word == 0x00100073:
